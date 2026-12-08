@@ -1,0 +1,49 @@
+# Lock Widgets settings. Edit in Notepad, save, then double-click update-now.bat to preview.
+# Lines are "name = value". Anything after # is a note. A blank value hides that widget.
+
+show = all                   # or only some: claude, codex, grok, music, weather, notifications, system, battery, tasks, github, streak, world, pet
+theme = pills                # pills or terminal
+music_style = pill           # pill or card (Pills theme); line or block (Terminal). pill pairs with line, card with block
+
+# Where each widget goes (Pills theme). Spots: top-left, top-middle, top-right, below-clock,
+# middle-left, middle-right, bottom-left, bottom-middle, bottom-right. Widgets in the same spot line up together.
+claude_place = below-clock
+codex_place = below-clock
+grok_place = below-clock
+github_place = bottom-right
+tasks_place = bottom-left
+music_place = top-left
+weather_place = top-left
+notifications_place = top-right
+system_place = top-right
+battery_place = top-right
+refresh_minutes = 10
+wallpaper = wallpaper.jpg
+screen = auto                # or 2560x1440
+scale = auto                 # or 1.25
+clock_box = 38,9,62,29       # % left,top,right,bottom kept clear for the Windows clock
+draw_clock = no
+set_method = winrt           # winrt, or csp (needs admin)
+
+pet = nyx
+pet_scale = 3
+quiet_start = 00:30
+quiet_end = 07:00
+show_speech = yes
+notif_threshold = 5
+
+claude_session = auto        # auto: real usage from Claude Code on this PC; or type a %; blank hides it
+claude_weekly = auto
+codex_session = auto         # auto reads Codex CLI logs, else type a %
+codex_weekly = auto
+grok_day =
+grok_month =
+
+github_token =
+github_user =
+github_repo =                # owner/name for the CI status
+extra_notifications = 0
+weather_lat = 
+weather_lon = 
+home_clock = Manila|MNL      # name|code of this PC's time zone on the Terminal world clock; blank hides it
+world_clocks = London|GMT Standard Time|LHR, New York|Eastern Standard Time|JFK, Tokyo|Tokyo Standard Time|HND, Sydney|AUS Eastern Standard Time|SYD, Dubai|Arabian Standard Time|DXB

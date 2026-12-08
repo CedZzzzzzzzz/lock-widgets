@@ -1,0 +1,21 @@
+# Generated on every run (lock screen PNGs, state.json/state.js, test screenshots)
+output/
+logs/
+
+# Personal: the owner's wallpaper photo (not ours to publish)
+wallpaper.jpg
+assets/wallpaper.jpg
+
+# Secrets: the GitHub token is stored DPAPI-encrypted here once connected
+github.dat
+*.dat
+
+# Local tool settings
+.claude/settings.local.json
+
+# Internal planning notes for the coding agents (kept locally, not published)
+BUILD.md
+PET_SPEC.md
+
+# Raw AI art generations and prompts for the pets (dev workspace; the app uses pets/)
+tools/artwork/

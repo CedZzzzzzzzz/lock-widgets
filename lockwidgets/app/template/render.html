@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lock Widgets</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Doto:wght@900&family=Space+Mono:wght@400;700&display=swap">
+<style>
+:root{
+  --sans:Inter,'Segoe UI Variable','Segoe UI',system-ui,sans-serif;
+  --mono:'Geist Mono',Consolas,ui-monospace,monospace;
+  --term:'Space Mono',Consolas,ui-monospace,monospace;
+  --dot:Doto,Consolas,monospace;
+}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0C0C0E}
+#screen{position:relative;overflow:hidden;color:#F2F2F2;font-family:var(--sans)}
+#wall{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.abs{position:absolute}
+.row{display:flex;gap:10px}
+.col{display:flex;flex-direction:column;gap:10px}
+
+/* Pills theme */
+.pill{display:inline-flex;align-items:center;gap:10px;height:38px;box-sizing:border-box;padding:0 14px;border-radius:999px;background:#17171C;border:1px solid rgba(255,255,255,.1);color:#F2F2F2;font:500 13px var(--sans);white-space:nowrap}
+.dim{color:#A3A3AC;font-weight:400}
+.clip{overflow:hidden;text-overflow:ellipsis;max-width:360px}
+.b{font-weight:600}
+.num{font:500 13px var(--mono);color:#F2F2F2}
+.sep{width:1px;height:14px;background:rgba(255,255,255,.16)}
+.logo{position:relative;width:26px;height:26px;border-radius:13px;display:flex;align-items:center;justify-content:center;font:600 10px var(--sans);flex-shrink:0;overflow:hidden}
+.logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.meter{display:flex;align-items:center;gap:6px}
+.meter .lbl{font:500 11px var(--mono);color:#8A8A93}
+.meter .pct{font:500 12px var(--mono)}
+.track{width:52px;flex-shrink:0;height:5px;border-radius:2.5px;background:rgba(255,255,255,.14);overflow:hidden}
+.track>div{height:100%;border-radius:2.5px}
+.bubble{padding:9px 14px;border-radius:14px;background:#17171C;border:1px solid rgba(255,255,255,.1);color:#D4D4DA;font:400 13px var(--sans);white-space:nowrap}
+.bubble b{font-weight:600;color:#C9B8FF}
+.mark{width:22px;height:22px;border-radius:7px;background:#F0A030;color:#1B1530;font:700 14px var(--sans);display:flex;align-items:center;justify-content:center}
+
+/* Terminal theme */
+.t{font:400 24px var(--term);color:#F2F2F2}
+.tline{width:118px;height:2px;background:rgba(255,255,255,.22);overflow:hidden}
+.tline>div{height:100%}
+.tgrid{display:grid;grid-template-columns:minmax(0,1fr) 100px 110px 80px;font:400 22px/1.5 var(--term)}
+.tgh{font:400 20px/1.6 var(--term);white-space:pre}
+
+/* Pet */
+.sprite{image-rendering:pixelated;background-repeat:no-repeat}
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<script>
+// Data comes from state.js (window.STATE). ?state=<path> overrides the default for previews and checks.
+(function () {
+  var q = new URLSearchParams(location.search);
+  var s = document.createElement('script');
+  s.src = q.get('state') || '../../output/state.js';
+  s.onload = function () {
+    var st = window.STATE || {};
+    if (q.get('theme')) st.theme = q.get('theme');
+    if (q.get('music')) st.music_style = q.get('music');
+    if (q.has('paused') && st.media) st.media.state = 'paused';
+    var sz = /^(\d+)x(\d+)$/.exec(q.get('screen') || '');
+    if (sz) st.screen = { w: +sz[1], h: +sz[2] };
+    render(st);
+    if (q.has('check')) check(st);
+  };
+  s.onerror = function () { document.title = 'state.js missing'; };
+  document.head.appendChild(s);
+})();
+
+var AMBER = '#F0A030', RED = '#F85149';
+var PROVIDERS = {
+  // claude.svg: the Claude spark, from Simple Icons (CC0)
+  claude: { tile: '#D97757', fg: '#FFFFFF', bar: '#D97757', letter: 'C', svg: 'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z' },
+  codex:  { tile: '#0F8F66', fg: '#FFFFFF', bar: '#19C37D', letter: '>_' },
+  grok:   { tile: '#EDEDED', fg: '#111111', bar: '#9BA7FF', letter: 'G' }
+};
+var SOURCE_TILES = { discord: '#5865F2', x: '#2A2A2E', github: '#3D4450' };
+
+function esc(v) { return String(v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function has(v) { return v !== null && v !== undefined && v !== ''; }
+function el(html) { var d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
+function meterColor(pct, normal) { return pct >= 90 ? RED : pct >= 75 ? AMBER : normal; }
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+function clockBox(st) {
+  var b = st.clock_box || [38, 9, 62, 29], W = SW, H = SH;
+  return { l: b[0] * W / 100, t: b[1] * H / 100, r: b[2] * W / 100, b: b[3] * H / 100 };
+}
+
+// Logical screen size: 1920 wide, height from the real screen's ratio. Fixed px, not the viewport:
+// headless Edge runs scripts in a smaller viewport and only resizes for the screenshot.
+var SW = 1920, SH = 1080;
+
+function render(st) {
+  var root = document.getElementById('screen');
+  var scr = st.screen || {};
+  if (scr.w > 0 && scr.h > 0) SH = Math.round(SW * scr.h / scr.w);
+  root.style.width = SW + 'px';
+  root.style.height = SH + 'px';
+  var theme = st.theme === 'terminal' ? 'terminal' : 'pills';
+  root.dataset.theme = theme;
+  if (has(st.wallpaper)) {
+    var img = el('<img id="wall" alt="">');
+    img.src = st.wallpaper;
+    if (theme === 'terminal') img.style.filter = 'brightness(.32)';
+    root.appendChild(img);
+  }
+  if (theme === 'terminal') { root.style.background = '#000'; renderTerminal(root, st); }
+  else renderPills(root, st);
+  if (st.draw_clock === true) renderClock(root, st, theme);
+  if (st.pet) renderPet(root, st, theme);
+}
+
+function add(root, html, id) {
+  if (!html) return null;
+  var n = el(html);
+  if (id) n.dataset.widget = id;
+  root.appendChild(n);
+  return n;
+}
+
+// Optional clock, only when the owner sets draw_clock = yes. It is centered in clock_box.
+function renderClock(root, st, theme) {
+  var c = clockBox(st);
+  var big = theme === 'terminal'
+    ? '<div style="font:900 160px/1 var(--dot);letter-spacing:6px">' + esc(st.time || '') + '</div><div style="font:400 26px var(--term);margin-top:8px">' + esc((st.date || '').toUpperCase()) + '</div>'
+    : '<div style="font:600 148px/1.1 var(--sans);letter-spacing:-3px;text-shadow:0 2px 28px rgba(0,0,0,.55)">' + esc(st.time || '') + '</div><div style="font:500 26px var(--sans);text-shadow:0 1px 14px rgba(0,0,0,.6)">' + esc(st.date || '') + '</div>';
+  add(root, '<div class="abs" style="left:' + c.l + 'px;top:' + c.t + 'px;width:' + (c.r - c.l) + 'px;height:' + (c.b - c.t) + 'px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">' + big + '</div>');
+}
+
+/* ---------- Pills and pet ---------- */
+
+var ICON = {
+  rain: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FD3FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16a4 4 0 1 1 .9-7.9A6 6 0 0 1 19 10a3.5 3.5 0 0 1-1 6.9"/><path d="M9 19l-1 2M13 19l-1 2M17 19l-1 2"/></svg>',
+  cloud: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FD3FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 1 1 .9-7.9A6 6 0 0 1 19 12a3.5 3.5 0 0 1-1 6.9z"/></svg>',
+  sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFD27A" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  cpu: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#F2F2F2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>',
+  mem: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#F2F2F2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M11 10v4M15 10v4"/></svg>',
+  task: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9BE7C4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12l3 3 5-6"/></svg>',
+  cal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9BA7FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+  pr: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A371F7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v12M18 15.5V9a3 3 0 0 0-3-3h-4"/></svg>'
+};
+
+function weatherIcon(w) {
+  var l = (w.label || '').toLowerCase();
+  if (/rain|drizzle|shower|storm|thunder/.test(l)) return ICON.rain;
+  if (/clear|sun/.test(l)) return ICON.sun;
+  return ICON.cloud;
+}
+
+function battery(pct) {
+  var w = Math.round(14 * clamp(pct, 0, 100) / 100);
+  return '<svg width="24" height="16" viewBox="0 0 26 16" fill="none"><rect x="1" y="3" width="21" height="10" rx="2.5" stroke="#F2F2F2" stroke-width="1.6"/><rect x="3.2" y="5.2" width="' + w + '" height="5.6" rx="1.2" fill="#F2F2F2"/><path d="M24 6.5v3" stroke="#F2F2F2" stroke-width="1.6" stroke-linecap="round"/></svg>';
+}
+
+function logoTile(p) {
+  var c = PROVIDERS[p.id] || { tile: '#3D4450', fg: '#FFFFFF', letter: (p.name || '?').charAt(0) };
+  // Owner can drop logos/<id>.png next to this file; the letter tile shows when it is missing.
+  var mark = c.svg ? '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="' + c.fg + '" d="' + c.svg + '"/></svg>' : esc(c.letter);
+  return '<div class="logo" style="background:' + c.tile + ';color:' + c.fg + '">' + mark +
+    '<img src="logos/' + esc(p.id) + '.png" alt="" onerror="this.remove()"></div>';
+}
+
+function pillMeter(m, bar) {
+  if (!m || !has(m.pct)) return '';
+  var col = meterColor(m.pct, bar);
+  var txt = m.pct >= 75 ? col : '#F2F2F2';
+  return '<div class="meter"><span class="lbl">' + esc(m.label) + '</span><div class="track"><div style="width:' + clamp(m.pct, 0, 100) + '%;background:' + col + '"></div></div><span class="pct" style="color:' + txt + '">' + esc(m.pct) + '%</span></div>';
+}
+
+/* ---------- Music (music_style: pill | card | line | block) ---------- */
+
+var SPOTIFY = '#1DB954';
+function spotifyIcon(px, opacity) {
+  return '<svg width="' + px + '" height="' + px + '" viewBox="0 0 24 24" style="flex-shrink:0' + (opacity ? ';opacity:' + opacity : '') + '"><circle cx="12" cy="12" r="12" fill="' + SPOTIFY + '"/>' +
+    '<path d="M6.4 9.3C10.2 8.1 14.7 8.5 17.9 10.4" stroke="#000" stroke-width="2.1" fill="none" stroke-linecap="round"/>' +
+    '<path d="M7.1 12.5C10.2 11.6 13.7 12 16.5 13.6" stroke="#000" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
+    '<path d="M7.7 15.5C10.1 14.9 12.7 15.2 14.9 16.5" stroke="#000" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>';
+}
+// Album art if Windows gave one, else a plain tile with a note.
+function artTile(m, px, radius, opacity) {
+  var note = '<svg width="' + Math.round(px * 0.5) + '" height="' + Math.round(px * 0.5) + '" viewBox="0 0 24 24" fill="none" stroke="#F2F2F2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>';
+  return '<div style="position:relative;width:' + px + 'px;height:' + px + 'px;border-radius:' + radius + 'px;background:#2A2A33;flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center' + (opacity ? ';opacity:' + opacity : '') + '">' + note +
+    (has(m.art) ? '<img src="' + esc(m.art) + '" alt="" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">' : '') + '</div>';
+}
+function mmss(s, pad) {
+  s = Math.max(0, Math.round(s)); var m = Math.floor(s / 60), r = s % 60;
+  return (pad && m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+}
+function musicInfo(st) {
+  var m = st.media, style = String(st.music_style || 'pill').toLowerCase();
+  var timed = m.duration_s > 0 && has(m.position_s);
+  return {
+    m: m, style: style, paused: m.state === 'paused', spotify: m.source === 'spotify', timed: timed,
+    pct: timed ? clamp(100 * m.position_s / m.duration_s, 0, 100) : null
+  };
+}
+
+function musicPills(st) {
+  var i = musicInfo(st), m = i.m;
+  var times = i.timed ? mmss(m.position_s) + ' / ' + mmss(m.duration_s) : '';
+  if (i.style === 'card' || i.style === 'block') {
+    var bar = i.paused ? '#A3A3AC' : (i.spotify ? SPOTIFY : '#F2F2F2');
+    var src = i.paused
+      ? (i.spotify ? spotifyIcon(14, .5) + '<span>Paused on Spotify</span>' : '<span>Paused</span>')
+      : (i.spotify ? spotifyIcon(16) + '<span>Spotify</span>' : '<span>Now playing</span>');
+    var sub = [m.artist, m.album].filter(has).map(esc).join(' · ');
+    return '<div data-widget="media" style="width:380px;box-sizing:border-box;padding:18px;border-radius:20px;background:#17171C;border:1px solid rgba(255,255,255,.1);display:flex;flex-direction:column;gap:14px">' +
+      '<div style="display:flex;align-items:center;gap:14px">' + artTile(m, i.paused ? 56 : 64, 10, i.paused ? .5 : 0) +
+        '<div style="display:flex;flex-direction:column;gap:4px;min-width:0">' +
+          '<span class="clip" style="max-width:262px;font:600 15px var(--sans);white-space:nowrap' + (i.paused ? ';color:#A3A3AC' : '') + '">' + esc(m.title) + '</span>' +
+          (sub ? '<span class="clip dim" style="max-width:262px;font-size:13px;white-space:nowrap">' + sub + '</span>' : '') +
+          '<span style="display:flex;align-items:center;gap:6px;margin-top:2px;font:500 12px var(--sans);color:#A3A3AC">' + src + '</span>' +
+        '</div></div>' +
+      (i.timed ? '<div><div style="height:3px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden"><div style="height:100%;width:' + i.pct.toFixed(1) + '%;background:' + bar + '"></div></div>' +
+        '<div style="display:flex;justify-content:space-between;margin-top:6px;font:500 11px var(--mono);color:#8A8A93"><span>' + mmss(m.position_s) + '</span><span>' + mmss(m.duration_s) + '</span></div></div>' : '') +
+      '</div>';
+  }
+  var icon = i.spotify ? spotifyIcon(20, i.paused ? .5 : 0) : artTile(m, 24, 7, i.paused ? .5 : 0);
+  return '<div class="pill" data-widget="media" style="padding-left:' + (i.spotify ? 9 : 7) + 'px">' + icon +
+    '<span class="clip"' + (i.paused ? ' style="color:#A3A3AC"' : '') + '>' + esc(m.title) + (has(m.artist) ? ' <span class="dim">' + esc(m.artist) + '</span>' : '') + '</span>' +
+    (i.paused ? '<span class="dim" style="font-size:12px">Paused</span>' : (times ? '<span style="font:500 12px var(--mono);color:#A3A3AC">' + times + '</span>' : '')) + '</div>';
+}
+
+function musicTerminal(st, maxw) {
+  var i = musicInfo(st), m = i.m;
+  var src = i.spotify ? 'SPOTIFY' : 'MEDIA', state = i.paused ? 'PAUSED' : 'PLAYING';
+  var bar = i.paused ? '#8A8A93' : (i.spotify ? SPOTIFY : '#F2F2F2');
+  var meter = i.timed ? '<div style="height:2px;background:rgba(255,255,255,.22);overflow:hidden"><div style="height:100%;width:' + i.pct.toFixed(1) + '%;background:' + bar + '"></div></div>' : '';
+  var one = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+  if (i.style === 'block' || i.style === 'card') {
+    var sub = [m.artist, m.album].filter(has).join(' / ');
+    return '<div data-widget="media" style="width:' + Math.min(560, maxw) + 'px;display:flex;flex-direction:column;gap:10px;font:400 18px var(--term);color:#8A8A93">' +
+      '<div style="display:flex;gap:28px"><span>SOURCE <span style="color:' + AMBER + '">' + src + '</span></span><span>STATE <span style="color:#F2F2F2">' + state + '</span></span></div>' +
+      '<div style="' + one + ';font:700 28px var(--term);color:#F2F2F2">' + esc(m.title.toUpperCase()) + '</div>' +
+      (sub ? '<div style="' + one + ';font-size:20px">' + esc(sub.toUpperCase()) + '</div>' : '') + meter +
+      (i.timed ? '<div>' + mmss(m.position_s, 1) + ' · ' + Math.round(i.pct) + '% · ' + mmss(m.duration_s, 1) + '</div>' : '') + '</div>';
+  }
+  return '<div data-widget="media" style="width:' + Math.min(520, maxw) + 'px;display:flex;flex-direction:column;gap:8px;font:400 18px var(--term);color:#8A8A93">' +
+    '<div style="display:flex;justify-content:space-between"><span>NOW PLAYING / <span style="color:' + AMBER + '">' + src + '</span></span><span style="color:#F2F2F2">' + state + '</span></div>' +
+    '<div style="' + one + ';font:700 22px var(--term);color:#F2F2F2">' + esc((m.title + (has(m.artist) ? ' / ' + m.artist : '')).toUpperCase()) + '</div>' +
+    (i.timed ? '<div>' + mmss(m.position_s, 1) + ' / ' + mmss(m.duration_s, 1) + '</div>' : '') + meter + '</div>';
+}
+
+// Where each Pills widget can go (settings: <name>_place). Keys are the settings names.
+var PLACE_DEFAULTS = {
+  music: 'top-left', weather: 'top-left', notifications: 'top-right', system: 'top-right', battery: 'top-right', time: 'top-right',
+  claude: 'below-clock', codex: 'below-clock', grok: 'below-clock',
+  tasks: 'bottom-left', meeting: 'bottom-left', focus: 'bottom-left', streak: 'bottom-left', github: 'bottom-right', spend: 'bottom-right'
+};
+
+function renderPills(root, st) {
+  var c = clockBox(st);
+  var spots = {}, order = [];
+  function put(key, html) {
+    var want = (st.place || {})[key];
+    var spot = SPOT_STYLE(c)[want] ? want : (PLACE_DEFAULTS[key] || 'bottom-left');
+    if (!spots[spot]) { spots[spot] = []; order.push(spot); }
+    spots[spot].push(html);
+  }
+
+  // top-middle sits above clock_box: only the one-line pill fits there, not the tall card
+  if (st.media && has(st.media.title)) put('music', musicPills((st.place || {}).music === 'top-middle' ? Object.assign({}, st, { music_style: 'pill' }) : st));
+  if (st.weather && has(st.weather.temp_c)) {
+    put('weather', '<div class="pill" data-widget="weather">' + weatherIcon(st.weather) + '<span>' + esc(Math.round(st.weather.temp_c)) + '°' + (has(st.weather.label) ? ' · ' + esc(st.weather.label) : '') + '</span></div>');
+  }
+
+  // time only with draw_clock: it goes stale between refreshes
+  var n = st.notifications;
+  if (n && n.unread > 0) {
+    var srcs = has(n.sources) ? String(n.sources).split(/\s*,\s*/) : [];
+    var tiles = srcs.slice(0, 3).map(function (s, i) {
+      return '<div style="width:22px;height:22px;border-radius:6px;background:' + (SOURCE_TILES[s.toLowerCase()] || '#3D4450') + ';border:2px solid #17171C;margin-left:' + (i ? -8 : 0) + 'px;display:flex;align-items:center;justify-content:center;font:600 9px var(--sans);color:#fff">' + esc(s.charAt(0).toUpperCase()) + '</div>';
+    }).join('');
+    put('notifications', '<div class="pill" data-widget="notifications"' + (tiles ? ' style="padding-left:8px"' : '') + '>' + (tiles ? '<div style="display:flex">' + tiles + '</div>' : '') +
+      '<span class="b">' + esc(n.unread) + ' new</span>' + (srcs.length ? '<span class="dim">' + esc(srcs.join(', ')) + '</span>' : '') + '</div>');
+  }
+  var sy = st.system || {};
+  if (has(sy.cpu) || has(sy.mem)) {
+    var parts = [];
+    if (has(sy.cpu)) parts.push(ICON.cpu + '<span class="num">' + esc(sy.cpu) + '%</span>');
+    if (has(sy.mem)) parts.push(ICON.mem + '<span class="num">' + esc(sy.mem) + '%</span>');
+    put('system', '<div class="pill" data-widget="system">' + parts.join('<span style="width:4px"></span>') + '</div>');
+  }
+  if (has(sy.battery)) put('battery', '<div class="pill" data-widget="battery">' + battery(sy.battery) + '<span class="num">' + esc(sy.battery) + '%</span></div>');
+  if (st.draw_clock === true && has(st.time)) put('time', '<div class="pill" data-widget="time"><span class="num">' + esc(st.time) + '</span></div>');
+
+  (st.llm || []).forEach(function (p) {
+    if (!p || !((p.a && has(p.a.pct)) || (p.b && has(p.b.pct)))) return;
+    var bar = (PROVIDERS[p.id] || { bar: '#9BA7FF' }).bar;
+    var a = pillMeter(p.a, bar), b = pillMeter(p.b, bar);
+    put(p.id, '<div class="pill" data-widget="llm-' + esc(p.id) + '" style="padding-left:6px">' + logoTile(p) + '<span class="b">' + esc(p.name || p.id) + '</span>' + a + (a && b ? '<div class="sep"></div>' : '') + b + '</div>');
+  });
+
+  var t = st.tasks;
+  if (t && has(t.open)) {
+    put('tasks', '<div class="pill" data-widget="tasks">' + ICON.task + '<span class="b">' + esc(t.open) + ' left</span>' + (has(t.next) ? '<span class="dim clip" style="max-width:420px">Next: ' + esc(t.next) + '</span>' : '') + '</div>');
+  }
+  if (st.meeting && has(st.meeting.label)) put('meeting', '<div class="pill" data-widget="meeting">' + ICON.cal + '<span>' + esc(st.meeting.label) + '</span></div>');
+  if (st.focus && has(st.focus.remaining)) {
+    var len = 40.84, dash = (len * clamp(st.focus.pct || 0, 0, 100) / 100).toFixed(2);
+    put('focus', '<div class="pill" data-widget="focus"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="3"/><circle cx="8" cy="8" r="6.5" fill="none" stroke="#FF7A59" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + len + '" transform="rotate(-90 8 8)"/></svg><span class="num">Focus ' + esc(st.focus.remaining) + '</span></div>');
+  }
+  if (st.streak && st.streak.days > 0) {
+    var wk = (st.streak.week || []).map(function (o) { return '<div style="width:8px;height:8px;border-radius:2px;background:#39D353;opacity:' + clamp(o, 0.15, 1) + '"></div>'; }).join('');
+    var today = st.github && st.github.today > 0 ? '<span class="dim">' + esc(st.github.today) + ' today</span>' : '';
+    put('streak', '<div class="pill" data-widget="streak">' + (wk ? '<div style="display:flex;gap:2px">' + wk + '</div>' : '') + '<span>' + esc(st.streak.days) + '-day streak</span>' + today + '</div>');
+  }
+
+  var g = st.github;
+  if (g) {
+    var gp = [];
+    function count(n, one, many) { if (n > 0) gp.push('<span>' + esc(n) + ' ' + (n === 1 ? one : many) + '</span>'); }
+    count(g.reviews, 'review', 'reviews');
+    count(g.my_prs, 'open PR', 'open PRs');
+    count((g.issues || 0) + (g.assigned || 0), 'assigned', 'assigned');
+    var repo = has(g.ci_repo) ? ' <span class="dim">' + esc(String(g.ci_repo).split('/').pop()) + '</span>' : '';
+    if (g.ci === 'failing') gp.push('<span style="color:#FF8A84">CI failing</span>' + repo);
+    else if (g.ci === 'passing') gp.push('<span style="color:#9BE7C4">CI passing</span>' + repo);
+    else if (g.ci === 'running') gp.push('<span style="color:#FFD27A">CI running</span>' + repo);
+    if (gp.length) put('github', '<div class="pill" data-widget="github">' + ICON.pr + gp.join('<div class="sep"></div>') + '</div>');
+  }
+  if (st.spend && has(st.spend.month_usd)) {
+    var tr2 = st.spend.trend || [], spark = '';
+    if (tr2.length > 1) {
+      var mx = Math.max.apply(null, tr2), mn = Math.min.apply(null, tr2), rng = (mx - mn) || 1;
+      spark = '<svg width="44" height="16" viewBox="0 0 44 16" fill="none"><polyline points="' + tr2.map(function (v, i) { return (1 + i * 42 / (tr2.length - 1)).toFixed(1) + ',' + (14 - 12 * (v - mn) / rng).toFixed(1); }).join(' ') + '" stroke="#9BE7C4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    }
+    put('spend', '<div class="pill" data-widget="spend">' + spark + '<span class="num">$' + Number(st.spend.month_usd).toFixed(2) + ' this month</span></div>');
+  }
+  var styles = SPOT_STYLE(c);
+  order.forEach(function (spot) {
+    add(root, '<div class="abs" data-spot="' + spot + '" style="display:flex;gap:10px;' + styles[spot] + '">' + spots[spot].join('') + '</div>');
+  });
+}
+
+// The 9 spots. Rows across the top and under the clock; columns on the sides and bottom corners.
+function SPOT_STYLE(c) {
+  return {
+    'top-left': 'left:28px;top:24px',
+    'top-right': 'right:28px;top:24px',
+    // a single row above clock_box (it starts about 97 px down at 1080p)
+    'top-middle': 'left:28px;right:28px;top:24px;justify-content:center;gap:12px',
+    'below-clock': 'left:28px;right:28px;top:' + Math.max(SH * 0.37, c.b + 16) + 'px;justify-content:center;flex-wrap:wrap;gap:12px',
+    'middle-left': 'left:28px;top:' + (SH / 2) + 'px;transform:translateY(-50%);flex-direction:column;align-items:flex-start',
+    'middle-right': 'right:28px;top:' + (SH / 2) + 'px;transform:translateY(-50%);flex-direction:column;align-items:flex-end',
+    'bottom-left': 'left:28px;bottom:28px;flex-direction:column;align-items:flex-start',
+    'bottom-right': 'right:28px;bottom:28px;flex-direction:column;align-items:flex-end',
+    'bottom-middle': 'left:28px;right:28px;bottom:28px;justify-content:center;gap:12px'
+  };
+}
+
+/* ---------- Terminal ---------- */
+
+function termLabel(l) { l = String(l || ''); return l === 'wk' ? '7D' : l.toUpperCase(); }
+
+function termMeter(m) {
+  if (!m || !has(m.pct)) return '';
+  var col = meterColor(m.pct, '#F2F2F2');
+  return '<div style="display:flex;flex-direction:column;gap:5px"><span class="t" style="color:' + col + '">' + esc(termLabel(m.label)) + ' ' + esc(m.pct) + '%</span><div class="tline"><div style="width:' + clamp(m.pct, 0, 100) + '%;background:' + col + '"></div></div></div>';
+}
+
+function renderTerminal(root, st) {
+  var c = clockBox(st);
+
+  // Top left status line
+  var lines = [];
+  var sy = st.system || {}, bits = [];
+  if (has(sy.cpu)) bits.push('CPU ' + sy.cpu + '%');
+  if (has(sy.mem)) bits.push('MEM ' + sy.mem + '%');
+  if (has(sy.battery)) bits.push('BAT ' + sy.battery + '%');
+  if (st.weather && has(st.weather.temp_c)) bits.push(Math.round(st.weather.temp_c) + '°' + (has(st.weather.label) ? ' ' + st.weather.label : ''));
+  if (bits.length) lines.push(bits.join('  '));
+  var maxw = Math.max(200, c.l - 80 - 24), top = [];
+  if (lines.length) top.push('<div data-widget="status" style="display:flex;flex-direction:column;gap:8px;font:400 18px var(--term);color:#8A8A93;white-space:pre">' +
+    lines.map(function (l) { return '<span style="overflow:hidden;text-overflow:ellipsis">' + esc(l.toUpperCase()) + '</span>'; }).join('') + '</div>');
+  if (st.media && has(st.media.title)) top.push(musicTerminal(st, maxw));
+  if (top.length) add(root, '<div class="abs" style="left:80px;top:72px;max-width:' + maxw + 'px;display:flex;flex-direction:column;gap:28px">' + top.join('') + '</div>');
+
+  // Right column, top right beside clock_box: the world clock board, then LLM rows
+  var col = [], cw = Math.min(780, SW - 80 - c.r - 40);
+  (st.llm || []).forEach(function (p) {
+    if (!p) return;
+    var a = termMeter(p.a), b = termMeter(p.b);
+    if (a || b) col.push('<div data-widget="llm-' + esc(p.id) + '" style="display:flex;align-items:flex-end;gap:28px"><span class="t">' + esc(String(p.name || p.id).toUpperCase()) + '</span>' + a + b + '</div>');
+  });
+  var world = (st.world || []).filter(function (w) { return w && has(w.city); });
+  if (world.length) {
+    var rows = world.map(function (w) {
+      var home = w.home === true || w.diff === 'HOME';
+      return '<div class="tgrid" style="color:' + (home ? AMBER : '#F2F2F2') + '"><span>' + esc(String(w.city).toUpperCase()) + '</span><span>' + esc(w.code || '') + '</span><span>' + esc(w.time || '') + '</span><span style="text-align:right">' + esc(home ? 'HOME' : (w.diff || '')) + '</span></div>';
+    }).join('');
+    col.unshift('<div data-widget="world" style="width:100%"><div class="tgrid" style="color:#8A8A93"><span>DESTINATION</span><span>CODE</span><span>TIME</span><span style="text-align:right">DIFF</span></div><div style="height:1px;background:rgba(255,255,255,.22);margin:4px 0 6px"></div>' + rows + '</div>');
+  }
+  if (col.length) add(root, '<div class="abs" style="right:80px;top:72px;width:' + cw + 'px;display:flex;flex-direction:column;align-items:flex-end;gap:18px">' + col.join('') + '</div>');
+
+  // Bottom left: gh status, then the streak bar
+  var g = st.github, gh = [];
+  function ghRow(label, v, color) { gh.push('<div class="tgh" style="color:' + color + '">' + (label + '                  ').slice(0, 18) + esc(v) + '</div>'); }
+  if (g) {
+    if (has(g.my_prs)) ghRow('OPEN PRS', g.my_prs, '#F2F2F2');
+    if (has(g.assigned)) ghRow('ASSIGNED', g.assigned + (g.issues || 0), '#F2F2F2');
+    if (has(g.reviews)) ghRow('REVIEW REQUESTS', g.reviews, g.reviews > 0 ? AMBER : '#F2F2F2');
+    var on = has(g.ci_repo) ? ' ' + String(g.ci_repo).split('/').pop().toUpperCase() : '';
+    if (g.ci === 'failing') ghRow('CHECKS', 'FAILING' + on, RED);
+    else if (g.ci === 'passing') ghRow('CHECKS', 'PASSING' + on, '#39D353');
+    else if (g.ci === 'running') ghRow('CHECKS', 'RUNNING' + on, AMBER);
+    if (has(g.today)) ghRow('TODAY', g.today + ' CONTRIBUTIONS', '#F2F2F2');
+    if (has(g.notifications)) ghRow('NOTIFICATIONS', g.notifications, '#F2F2F2');
+    if (has(g.mentions)) ghRow('MENTIONS', g.mentions, '#F2F2F2');
+  }
+  var streak = st.streak && st.streak.days > 0
+    ? '<div style="display:flex;align-items:center;gap:14px;margin-top:10px;font:400 20px var(--term);color:#39D353"><span>STREAK</span><div style="width:' + Math.round(200 * Math.min(st.streak.days, 30) / 14) + 'px;max-width:300px;height:12px;background:#39D353"></div><span>' + esc(st.streak.days) + 'D</span></div>' : '';
+  if (gh.length || streak) add(root, '<div class="abs" data-widget="github" style="left:80px;bottom:80px">' + (gh.length ? '<div class="tgh" style="color:#8A8A93">$ gh status</div>' + gh.join('') : '') + streak + '</div>');
+}
+
+/* ---------- Pet ---------- */
+
+function renderPet(root, st, theme) {
+  var p = st.pet, cfg = p.config || {};
+  var st8 = (cfg.states || {})[p.state];
+  if (!p.sprite || !st8) return;
+  var fs = cfg.frame_size || [32, 32], an = cfg.anchor || [fs[0] / 2, fs[1] - 1];
+  var s = p.scale || 3, fw = fs[0] * s, fh = fs[1] * s;
+  var frame = clamp(p.frame || 0, 0, st8.frames - 1);
+  var ax = p.x_pct * SW / 100, ay = p.y_pct * SH / 100;
+  var left = p.facing === 'left';
+  // Anchor pixel's bottom edge lands on (ax, ay). Mirroring flips the anchor's x inside the frame.
+  var anX = left ? fs[0] - 1 - an[0] : an[0];
+  var x0 = Math.round(ax - (anX + 0.5) * s), y0 = Math.round(ay - (an[1] + 1) * s);
+
+  var o = Math.max(1, Math.round(s)), oc = p.outline || '#FFFFFF';
+  var outline = ['drop-shadow(' + o + 'px 0 0 ' + oc + ')', 'drop-shadow(-' + o + 'px 0 0 ' + oc + ')', 'drop-shadow(0 ' + o + 'px 0 ' + oc + ')', 'drop-shadow(0 -' + o + 'px 0 ' + oc + ')'].join(' ');
+  // Terminal theme shows the pet in amber: lift the dark body, then tint.
+  var tint = theme === 'terminal' ? 'grayscale(1) brightness(3.4) sepia(1) saturate(6) hue-rotate(-8deg) ' : '';
+
+  var wrap = el('<div class="abs" data-widget="pet" style="left:' + x0 + 'px;top:' + y0 + 'px;width:' + fw + 'px;height:' + fh + 'px;filter:' + tint + outline + '"></div>');
+  var spr = el('<div class="sprite" style="width:' + fw + 'px;height:' + fh + 'px;background-size:' + (fw * st8.frames) + 'px ' + fh + 'px;background-position:-' + (frame * fw) + 'px 0' + (left ? ';transform:scaleX(-1)' : '') + '"></div>');
+  spr.style.backgroundImage = 'url("' + p.sprite.replace(/"/g, '%22') + '")';
+  wrap.appendChild(spr);
+  root.appendChild(wrap);
+
+  // overlay_offset is in sprite pixels from the frame's top-left corner, mirrored when facing left.
+  var off = cfg.overlay_offset || {};
+  function at(o2) {
+    var ox = left ? fs[0] - o2[0] : o2[0];
+    return { x: x0 + ox * s, y: y0 + o2[1] * s };
+  }
+
+  if (has(p.mark)) {
+    var m = at(off.mark || [fs[0] - 4, -2]);
+    var glyph = p.mark === 'heart'
+      ? '<svg width="12" height="11" viewBox="0 0 6 5" shape-rendering="crispEdges"><path d="M0 1h1V0h1v1h2V0h1v1h1v2H5v1H4v1H2V4H1V3H0z" fill="#1B1530"/></svg>'
+      : esc(p.mark);
+    var mk;
+    if (theme === 'terminal') mk = el('<div class="abs" style="font:700 20px var(--term);color:#FFB000">' + glyph.replace('fill="#1B1530"', 'fill="#FFB000"') + '</div>');
+    else mk = el('<div class="abs mark"' + (p.mark === 'heart' ? ' style="background:#FF8FB1"' : p.mark === 'z z' ? ' style="background:#9BA7FF;font-size:11px;letter-spacing:-1px"' : '') + '>' + glyph + '</div>');
+    mk.dataset.widget = 'pet-mark';
+    root.appendChild(mk);
+    mk.style.left = Math.round(m.x - mk.offsetWidth / 2) + 'px';
+    mk.style.top = Math.round(m.y - mk.offsetHeight / 2) + 'px';
+  }
+
+  if (has(p.speech) && st.show_speech !== false) {
+    var bpt = at(off.bubble || [fs[0], -6]);
+    var name = cfg.name || p.id;
+    var bub = theme === 'terminal'
+      ? el('<div class="abs" style="font:400 18px var(--term);color:#FFB000;white-space:nowrap">' + esc((name + ': ' + p.speech).toUpperCase()) + '</div>')
+      : el('<div class="abs bubble"><b>' + esc(name) + '</b> ' + esc(p.speech) + '</div>');
+    bub.dataset.widget = 'pet-speech';
+    root.appendChild(bub);
+    var bw = bub.offsetWidth, bh = bub.offsetHeight;
+    // Bubble sits beside the pet on the side it faces; flip sides if it would leave the screen.
+    var bx = left ? bpt.x - bw : bpt.x;
+    if (bx + bw > SW - 8) bx = x0 + fw - bpt.x + x0 - bw;
+    if (bx < 8) bx = bpt.x;
+    bub.style.left = Math.round(clamp(bx, 8, SW - bw - 8)) + 'px';
+    bub.style.top = Math.round(clamp(bpt.y - bh, 8, SH - bh - 8)) + 'px';
+  }
+}
+
+/* ---------- Layout check (?check): writes a JSON report into the page for the test script ---------- */
+
+function check(st) {
+  var c = clockBox(st), boxes = [], problems = [];
+  document.querySelectorAll('[data-widget]').forEach(function (n) {
+    var r = n.getBoundingClientRect();
+    if (r.width && r.height) boxes.push({ id: n.dataset.widget, l: r.left, t: r.top, r: r.right, b: r.bottom });
+  });
+  function hit(a, b) { return a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t; }
+  boxes.forEach(function (a, i) {
+    if (st.draw_clock !== true && hit(a, c)) problems.push(a.id + ' overlaps clock_box');
+    if (a.l < 0 || a.t < 0 || a.r > SW || a.b > SH) problems.push(a.id + ' off screen');
+    boxes.slice(i + 1).forEach(function (b) {
+      var pair = (a.id + b.id);
+      if (/pet-(mark|speech)/.test(pair) && /pet/.test(a.id) && /pet/.test(b.id)) return; // pet's own overlays may touch it
+      if (hit(a, b)) problems.push(a.id + ' overlaps ' + b.id);
+    });
+  });
+  var pre = document.createElement('pre');
+  pre.id = 'check';
+  pre.style.display = 'none';
+  pre.textContent = JSON.stringify({ viewport: [SW, SH], widgets: boxes.map(function (b) { return b.id; }), problems: problems });
+  document.body.appendChild(pre);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Codex's art workspace and third-party reference sprite sheets: not part of the app
+/output/
+/pets_reference_assets/
+
+# Local tool settings
+.claude/settings.local.json
+
+# Instructions for the coding agents (kept locally, not published)
+/CLAUDE.md
+/AGENTS.md

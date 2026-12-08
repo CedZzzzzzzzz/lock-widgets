@@ -1,0 +1,583 @@
+# The Lock Widgets settings window (desktop shortcut / settings.bat). WPF from Windows itself, no installs.
+# It edits settings.txt and tasks.txt (keeping their notes), connects Claude Code and GitHub, finds the
+# weather place, copies a new wallpaper, then runs update.ps1 and shows the new lock screen picture.
+# -SelfTest -Shot <png>: build the window off screen, save a picture of it, run a scripted save, exit.
+# Must run with -STA. PowerShell 5.1 compatible.
+param([string]$Root = (Split-Path -Parent $PSScriptRoot), [switch]$SelfTest, [string]$Shot = '')
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+. (Join-Path $PSScriptRoot 'settings.ps1')
+$settingsPath = Join-Path $Root 'settings.txt'
+$tasksPath = Join-Path $Root 'tasks.txt'
+$Utf8 = New-Object Text.UTF8Encoding $false
+$S = Read-Settings $settingsPath
+
+$spotKeys = @('top-left', 'top-middle', 'top-right', 'below-clock', 'middle-left', 'middle-right', 'bottom-left', 'bottom-middle', 'bottom-right')
+$spotNames = @('Top left', 'Top middle', 'Top right', 'Under the clock', 'Middle left', 'Middle right', 'Bottom left', 'Bottom middle', 'Bottom right')
+# k = name in show / <k>_place, p = default spot (none: no place setting)
+$Widgets = @(
+    @{ k = 'claude'; n = 'Claude usage'; p = 'below-clock' }, @{ k = 'codex'; n = 'Codex usage'; p = 'below-clock' },
+    @{ k = 'grok'; n = 'Grok usage'; p = 'below-clock' }, @{ k = 'music'; n = 'Music (Spotify)'; p = 'top-left' },
+    @{ k = 'weather'; n = 'Weather'; p = 'top-left' }, @{ k = 'notifications'; n = 'Notifications'; p = 'top-right' },
+    @{ k = 'system'; n = 'CPU and memory'; p = 'top-right' }, @{ k = 'battery'; n = 'Battery'; p = 'top-right' },
+    @{ k = 'tasks'; n = 'Tasks'; p = 'bottom-left' }, @{ k = 'github'; n = 'GitHub'; p = 'bottom-right' },
+    @{ k = 'streak'; n = 'GitHub streak'; p = 'bottom-left' }, @{ k = 'world'; n = 'World clocks (Terminal theme)'; p = '' },
+    @{ k = 'pet'; n = 'Pet'; p = '' }, @{ k = 'clock'; n = 'Clock (desktop only; Windows draws it on the lock screen)'; p = '' }
+)
+
+$xaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Lock Widgets" Width="1180" Height="780" MinWidth="900" MinHeight="560" WindowStartupLocation="CenterScreen"
+        Background="#F3F3F3" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#1B1B1F">
+  <Window.Resources>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="18,14"/>
+      <Setter Property="Margin" Value="0,0,0,12"/><Setter Property="BorderBrush" Value="#E5E5E5"/><Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style x:Key="H" TargetType="TextBlock"><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,10"/></Style>
+    <Style x:Key="Note" TargetType="TextBlock"><Setter Property="Foreground" Value="#616161"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style TargetType="Button"><Setter Property="Padding" Value="14,5"/><Setter Property="MinHeight" Value="30"/></Style>
+    <Style TargetType="TextBox"><Setter Property="Padding" Value="4,4"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style TargetType="ComboBox"><Setter Property="Padding" Value="8,5"/></Style>
+  </Window.Resources>
+  <Grid Margin="20">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="520"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+      <StackPanel>
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Screen"/>
+          <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="ScrLock" GroupName="Scr" Content="Lock screen" IsChecked="True" Margin="0,0,24,0"/>
+            <RadioButton x:Name="ScrHome" GroupName="Scr" Content="Home screen (desktop widgets)"/>
+          </StackPanel>
+          <TextBlock x:Name="ScrNote" Style="{StaticResource Note}" Margin="0,8,0,0" Text="Theme and widgets below are for the lock screen."/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Look"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+            <TextBlock Text="Theme" VerticalAlignment="Center"/>
+            <ComboBox x:Name="ThemeBox" Grid.Column="1" Margin="0,0,0,8"><ComboBoxItem Content="Pills (dark capsules)"/><ComboBoxItem Content="Terminal (dark screen, mono text)"/></ComboBox>
+            <TextBlock Grid.Row="1" Text="Music widget" VerticalAlignment="Center"/>
+            <ComboBox x:Name="MusicBox" Grid.Row="1" Grid.Column="1"><ComboBoxItem Content="Compact (one line)"/><ComboBoxItem Content="Large (cover, progress bar)"/></ComboBox>
+          </Grid>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Desktop"/>
+          <CheckBox x:Name="DeskOn" Content="Live widgets on the desktop (clock, music, usage... update every few seconds)" Margin="0,0,0,8"/>
+          <CheckBox x:Name="DeskPet" Content="Pet walks along the taskbar, on top of your windows"/>
+          <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="The lock screen is a picture Windows shows; it updates when you lock the PC and every few minutes. The desktop widgets are live. Right-click the Lock Widgets icon in the tray (near the clock) to hide them or quit."/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Widgets"/>
+          <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8" x:Name="WidgetsNote" Text="Tick what you want on the lock screen and pick where it goes. Places apply to the Pills theme. A widget with nothing to show stays hidden."/>
+          <Grid x:Name="WidgetGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="190"/></Grid.ColumnDefinitions></Grid>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Connections"/>
+          <TextBlock Text="Claude" FontWeight="SemiBold"/>
+          <DockPanel Margin="0,4,0,12">
+            <Button x:Name="ClaudeBtn" DockPanel.Dock="Right" Content="Connect" Margin="10,0,0,0" VerticalAlignment="Top"/>
+            <TextBlock x:Name="ClaudeStatus" Style="{StaticResource Note}"/>
+          </DockPanel>
+          <TextBlock Text="GitHub" FontWeight="SemiBold"/>
+          <DockPanel Margin="0,4,0,6">
+            <Button x:Name="GhBtn" DockPanel.Dock="Right" Content="Connect" Margin="10,0,0,0" VerticalAlignment="Top"/>
+            <TextBlock x:Name="GhStatus" Style="{StaticResource Note}"/>
+          </DockPanel>
+          <StackPanel x:Name="GhPastePanel" Visibility="Collapsed" Margin="0,0,0,6">
+            <TextBlock Style="{StaticResource Note}" Text="GitHub opened in your browser. Scroll down, click Generate token, copy it and paste it here."/>
+            <DockPanel Margin="0,6,0,0">
+              <Button x:Name="GhSave" DockPanel.Dock="Right" Content="Save token" Margin="10,0,0,0"/>
+              <PasswordBox x:Name="GhToken" Padding="4,4"/>
+            </DockPanel>
+          </StackPanel>
+          <DockPanel Margin="0,0,0,12">
+            <TextBlock DockPanel.Dock="Left" Text="Repository for CI status" Width="170" VerticalAlignment="Center" Foreground="#616161"/>
+            <TextBox x:Name="GhRepo" ToolTip="owner/name, optional"/>
+          </DockPanel>
+          <TextBlock Text="Grok" FontWeight="SemiBold"/>
+          <TextBlock Style="{StaticResource Note}" Margin="0,2,0,6" Text="Grok has no way to read your usage, so type the % from grok.com. Leave blank to hide."/>
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="Today %" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox x:Name="GrokDay" Width="60"/>
+            <TextBlock Text="This month %" VerticalAlignment="Center" Margin="20,0,8,0"/><TextBox x:Name="GrokMonth" Width="60"/>
+          </StackPanel>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Weather"/>
+          <DockPanel>
+            <Button x:Name="CityHere" DockPanel.Dock="Right" Content="Use my location" Margin="8,0,0,0"/>
+            <Button x:Name="CityFind" DockPanel.Dock="Right" Content="Find" Margin="10,0,0,0"/>
+            <TextBox x:Name="CityBox" ToolTip="Your city"/>
+          </DockPanel>
+          <TextBlock x:Name="CityResult" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Wallpaper"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Width="160" Height="90" Background="#E5E5E5" CornerRadius="6" ClipToBounds="True">
+              <Image x:Name="WallThumb" Stretch="UniformToFill"/>
+            </Border>
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+              <Button x:Name="WallBtn" Content="Choose a picture" HorizontalAlignment="Left"/>
+              <TextBlock x:Name="WallName" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+            </StackPanel>
+          </DockPanel>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Tasks"/>
+          <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6" Text="One task per line. Put [x] in front of a finished one; the pet is happy when you finish a task."/>
+          <TextBox x:Name="TasksBox" AcceptsReturn="True" Height="130" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" FontFamily="Cascadia Mono, Consolas"/>
+        </StackPanel></Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Grid Grid.Column="2">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <TextBlock x:Name="PreviewLabel" Style="{StaticResource H}" Text="Your lock screen"/>
+      <Border Grid.Row="1" Background="#1B1B1F" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Top">
+        <Grid>
+          <Image x:Name="Preview" Stretch="Uniform"/>
+          <TextBlock x:Name="PreviewNote" Foreground="#C8C8C8" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="30,120" TextWrapping="Wrap" TextAlignment="Center"
+                     Text="Click Save and update to draw your lock screen."/>
+        </Grid>
+      </Border>
+      <StackPanel Grid.Row="2" Margin="0,14,0,0">
+        <TextBlock x:Name="Status" Style="{StaticResource Note}" FontSize="13" Margin="0,0,0,10"/>
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="SaveBtn" Content="Save and update lock screen" Background="#0067C0" Foreground="White" BorderBrush="#0067C0" FontWeight="SemiBold" Padding="18,7"/>
+          <Button x:Name="FolderBtn" Content="Open folder" Margin="10,0,0,0"/>
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>
+'@
+
+$win = [Windows.Markup.XamlReader]::Parse($xaml)
+try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join-Path $PSScriptRoot 'lockwidgets.ico'))) } catch { }
+$ui = @{}
+foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'DeskOn', 'DeskPet', 'ThemeBox','MusicBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
+    'GrokDay', 'GrokMonth', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
+    $ui[$n] = $win.FindName($n)
+}
+
+function Set-Status([string]$msg, [bool]$bad = $false) {
+    $ui.Status.Text = $msg
+    $c = '#616161'; if ($bad) { $c = '#C42B1C' }
+    $ui.Status.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString($c)
+}
+
+# Loads a picture without locking the file (update.ps1 deletes old lock_*.png files)
+function Get-Bitmap([string]$path, [int]$width = 0) {
+    $b = New-Object Windows.Media.Imaging.BitmapImage
+    $b.BeginInit(); $b.CacheOption = 'OnLoad'; $b.CreateOptions = 'IgnoreImageCache'
+    if ($width) { $b.DecodePixelWidth = $width }
+    $b.UriSource = New-Object Uri $path; $b.EndInit(); $b.Freeze()
+    $b
+}
+
+function Show-LatestLockScreen {
+    $png = Get-ChildItem (Join-Path $Root 'output') -Filter 'lock_*.png' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($png) { $ui.Preview.Source = Get-Bitmap $png.FullName 1400; $ui.PreviewNote.Visibility = 'Collapsed' }
+    $png
+}
+
+# ---------- fill in from settings.txt ----------
+
+$ui.ThemeBox.SelectedIndex = [int]([string]$S.theme -eq 'terminal')
+$ui.DeskOn.IsChecked = (Get-SettingBool $S.desktop $true)
+$ui.DeskPet.IsChecked = (Get-SettingBool $S.desktop_pet $true)
+$ui.MusicBox.SelectedIndex = [int](@('card', 'block') -contains ([string]$S.music_style).ToLower())
+
+$rows = [ordered]@{}
+$r = 0
+foreach ($w in $Widgets) {
+    $ui.WidgetGrid.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition))
+    $cb = New-Object Windows.Controls.CheckBox
+    $cb.Content = $w.n; $cb.IsChecked = (Test-Shown $S $w.k); $cb.VerticalAlignment = 'Center'; $cb.Margin = '0,5,0,5'
+    [Windows.Controls.Grid]::SetRow($cb, $r); [void]$ui.WidgetGrid.Children.Add($cb)
+    $combo = $null
+    if ($w.p) {
+        $combo = New-Object Windows.Controls.ComboBox
+        foreach ($sn in $spotNames) { [void]$combo.Items.Add($sn) }
+        $i = [array]::IndexOf($spotKeys, ([string]$S["$($w.k)_place"]).Trim().ToLowerInvariant())
+        if ($i -lt 0) { $i = [array]::IndexOf($spotKeys, $w.p) }
+        $combo.SelectedIndex = $i; $combo.Margin = '0,3,0,3'
+        [Windows.Controls.Grid]::SetRow($combo, $r); [Windows.Controls.Grid]::SetColumn($combo, 1); [void]$ui.WidgetGrid.Children.Add($combo)
+    }
+    $rows[$w.k] = @{ cb = $cb; combo = $combo; default = $w.p }
+    $r++
+}
+# Two layouts, lock and home; the Theme box and the widget list show the one picked under Screen
+$H = Get-HomeSettings $S
+function New-Layout($set) {
+    $l = @{ theme = [int]([string]$set.theme -eq 'terminal'); on = @{}; spot = @{} }
+    foreach ($w in $Widgets) {
+        $l.on[$w.k] = (Test-Shown $set $w.k)
+        if ($w.p) { $i = [array]::IndexOf($spotKeys, ([string]$set["$($w.k)_place"]).Trim().ToLowerInvariant()); if ($i -lt 0) { $i = [array]::IndexOf($spotKeys, $w.p) }; $l.spot[$w.k] = $i }
+    }
+    $l
+}
+$script:layouts = @{ lock = (New-Layout $S); home = (New-Layout $H) }
+$script:screen = 'lock'; $script:loading = $false
+function Save-Layout {
+    $l = $script:layouts[$script:screen]
+    $l.theme = $ui.ThemeBox.SelectedIndex
+    foreach ($k in $rows.Keys) { $l.on[$k] = [bool]$rows[$k].cb.IsChecked; if ($rows[$k].combo) { $l.spot[$k] = $rows[$k].combo.SelectedIndex } }
+}
+function Show-Layout([string]$which) {
+    $script:loading = $true
+    $script:screen = $which; $l = $script:layouts[$which]
+    $ui.ThemeBox.SelectedIndex = $l.theme
+    foreach ($k in $rows.Keys) { $rows[$k].cb.IsChecked = $l.on[$k]; if ($rows[$k].combo) { $rows[$k].combo.SelectedIndex = $l.spot[$k] } }
+    if ($which -eq 'home') { $ui.SaveBtn.Content = 'Save and update home screen' } else { $ui.SaveBtn.Content = 'Save and update lock screen' }
+    if ($which -eq 'home') {
+        $ui.ScrNote.Text = 'Theme and widgets below are for the live widgets on your desktop. The right side keeps your desktop icons clear.'
+        $ui.WidgetsNote.Text = 'Tick what you want on the desktop and pick where it goes. Places apply to the Pills theme.'
+    } else {
+        $ui.ScrNote.Text = 'Theme and widgets below are for the lock screen.'
+        $ui.WidgetsNote.Text = 'Tick what you want on the lock screen and pick where it goes. Places apply to the Pills theme. A widget with nothing to show stays hidden.'
+    }
+    $script:loading = $false
+}
+$ui.ScrLock.Add_Checked({ if ($script:screen -ne 'lock') { Save-Layout; Show-Layout 'lock'; Request-Preview } })
+$ui.ScrHome.Add_Checked({ if ($script:screen -ne 'home') { Save-Layout; Show-Layout 'home'; Request-Preview } })
+
+# places only exist on the Pills theme
+$ui.ThemeBox.Add_SelectionChanged({ foreach ($v in $rows.Values) { if ($v.combo) { $v.combo.IsEnabled = ($ui.ThemeBox.SelectedIndex -eq 0) } } })
+foreach ($v in $rows.Values) { if ($v.combo) { $v.combo.IsEnabled = ($ui.ThemeBox.SelectedIndex -eq 0) } }
+
+$ui.GhRepo.Text = [string]$S.github_repo
+$ui.GrokDay.Text = [string]$S.grok_day
+$ui.GrokMonth.Text = [string]$S.grok_month
+$ui.CityBox.Text = [string]$S.weather_city
+$script:weather = @{ city = [string]$S.weather_city; lat = [string]$S.weather_lat; lon = [string]$S.weather_lon }
+if ($S.weather_lat -ne '') { $ui.CityResult.Text = "Using $($S.weather_lat), $($S.weather_lon)" + $(if ($S.weather_city) { " ($($S.weather_city))" } else { '' }) }
+else { $ui.CityResult.Text = 'Weather is off. Type your city and click Find.' }
+if (Test-Path $tasksPath) { $ui.TasksBox.Text = [IO.File]::ReadAllText($tasksPath).TrimEnd() }
+
+$script:wallpaper = [string]$S.wallpaper
+function Show-Wallpaper {
+    $p = Join-Path $Root $script:wallpaper
+    $ui.WallName.Text = $script:wallpaper
+    if ($script:wallpaper -and (Test-Path -LiteralPath $p)) { try { $ui.WallThumb.Source = Get-Bitmap $p 320 } catch { } }
+    else { $ui.WallThumb.Source = $null; $ui.WallName.Text = 'No picture yet' }
+}
+Show-Wallpaper
+
+# ---------- connections ----------
+
+function Get-ClaudeSettingsFile {
+    $dir = $env:CLAUDE_CONFIG_DIR; if (-not $dir) { $dir = Join-Path $HOME '.claude' }
+    Join-Path $dir 'settings.json'
+}
+function Update-ClaudeStatus {
+    $f = Get-ClaudeSettingsFile
+    $connected = $false
+    if (Test-Path $f) { try { $connected = ([string](([IO.File]::ReadAllText($f) | ConvertFrom-Json).statusLine.command) -match 'claude-statusline\.ps1') } catch { } }
+    if ($connected) { $ui.ClaudeStatus.Text = 'Connected to Claude Code. Your real 5-hour and weekly usage updates after each Claude Code reply.'; $ui.ClaudeBtn.Content = 'Disconnect' }
+    elseif (Test-Path (Split-Path $f)) { $ui.ClaudeStatus.Text = 'Not connected. Connect to show your real Claude plan usage (Pro, Max or Ultra).'; $ui.ClaudeBtn.Content = 'Connect' }
+    else { $ui.ClaudeStatus.Text = 'Claude Code is not on this PC. Install it and sign in once, then click Connect.'; $ui.ClaudeBtn.Content = 'Connect' }
+}
+$ui.ClaudeBtn.Add_Click({
+    try {
+        $script_ = Join-Path $PSScriptRoot 'connect-claude.ps1'
+        if ($ui.ClaudeBtn.Content -eq 'Disconnect') { $out = & $script_ -Disconnect 6>&1 | Out-String } else { $out = & $script_ 6>&1 | Out-String }
+        Set-Status $out.Trim()
+    } catch { Set-Status "Could not change the Claude Code connection: $($_.Exception.Message)" $true }
+    Update-ClaudeStatus; Request-FreshPreview
+})
+
+$ghDat = Join-Path $Root 'github.dat'
+function Update-GhStatus {
+    $ui.GhPastePanel.Visibility = 'Collapsed'
+    if (([string]$S.github_token).Trim()) { $ui.GhStatus.Text = 'Connected with the token in settings.txt.'; $ui.GhBtn.Content = 'Connect'; $ui.GhBtn.IsEnabled = $false; return }
+    $ui.GhBtn.IsEnabled = $true
+    if (Test-Path $ghDat) {
+        $how = 'a saved token (encrypted for your Windows account)'
+        if (([IO.File]::ReadAllText($ghDat)).Trim() -eq 'gh') { $how = 'the GitHub CLI' }
+        $ui.GhStatus.Text = "Connected through $how. Shows review requests, notifications and your contribution streak."
+        $ui.GhBtn.Content = 'Disconnect'
+    } else { $ui.GhStatus.Text = 'Not connected.'; $ui.GhBtn.Content = 'Connect' }
+}
+function Invoke-GhConnect([string]$token) {
+    $script_ = Join-Path $PSScriptRoot 'connect-github.ps1'
+    if ($token) { $out = & $script_ -Root $Root -Token $token -NoGh 6>&1 | Out-String } else { $out = & $script_ -Root $Root 6>&1 | Out-String }
+    Set-Status $out.Trim() (-not (Test-Path $ghDat))
+    Update-GhStatus; Request-FreshPreview
+}
+$ui.GhBtn.Add_Click({
+    try {
+        if ($ui.GhBtn.Content -eq 'Disconnect') { & (Join-Path $PSScriptRoot 'connect-github.ps1') -Root $Root -Disconnect 6>&1 | Out-Null; Set-Status 'GitHub disconnected.'; Update-GhStatus; Request-FreshPreview; return }
+        $ghOk = $false
+        if (Get-Command gh -ErrorAction SilentlyContinue) { & gh auth token 2>$null | Out-Null; $ghOk = ($LASTEXITCODE -eq 0) }
+        if ($ghOk) { Invoke-GhConnect ''; return }
+        Start-Process 'https://github.com/settings/tokens/new?description=Lock%20Widgets&scopes=notifications,read:user,repo:status'
+        $ui.GhPastePanel.Visibility = 'Visible'; $ui.GhToken.Focus() | Out-Null
+    } catch { Set-Status "Could not connect GitHub: $($_.Exception.Message)" $true }
+})
+$ui.GhSave.Add_Click({
+    try { $t = $ui.GhToken.Password.Trim(); $ui.GhToken.Clear(); if ($t) { Invoke-GhConnect $t } }
+    catch { Set-Status "Could not connect GitHub: $($_.Exception.Message)" $true }
+})
+Update-ClaudeStatus
+Update-GhStatus
+
+# ---------- weather place (Open-Meteo geocoding, no account) ----------
+
+function Find-City {
+    $q = $ui.CityBox.Text.Trim()
+    if (-not $q) { $script:weather = @{ city = ''; lat = ''; lon = '' }; $ui.CityResult.Text = 'Weather is off.'; return $true }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $r = Invoke-RestMethod ("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=" + [Uri]::EscapeDataString($q)) -TimeoutSec 15
+    $hit = @($r.results)[0]
+    if (-not $hit) { $ui.CityResult.Text = "Could not find ""$q"". Try the nearest big city."; return $false }
+    $name = (@($hit.name, $hit.admin1, $hit.country) | Where-Object { $_ } | Select-Object -Unique) -join ', '
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $script:weather = @{ city = [string]$hit.name; lat = ([double]$hit.latitude).ToString('0.####', $inv); lon = ([double]$hit.longitude).ToString('0.####', $inv) }
+    $ui.CityResult.Text = "Found $name"
+    $true
+}
+$ui.CityFind.Add_Click({ try { if (Find-City) { Request-FreshPreview } } catch { $ui.CityResult.Text = "Could not look that up: $($_.Exception.Message)" } })
+$ui.CityBox.Add_KeyDown({ if ($_.Key -eq 'Return') { try { if (Find-City) { Request-FreshPreview } } catch { $ui.CityResult.Text = "Could not look that up: $($_.Exception.Message)" } } })
+
+# Windows location (Settings > Privacy & security > Location), rounded to about 1 km; the place name comes
+# from BigDataCloud's free lookup (no account). Only the rounded position is sent.
+function Find-MyLocation {
+    $ui.CityResult.Text = 'Finding your location...'
+    $win.Dispatcher.Invoke([action]{ }, 'Render')   # let the text show before the wait
+    Add-Type -AssemblyName System.Device
+    $w = New-Object System.Device.Location.GeoCoordinateWatcher
+    try {
+        [void]$w.TryStart($false, [TimeSpan]::FromSeconds(10))
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ($w.Position.Location.IsUnknown -and $w.Permission -ne 'Denied' -and $sw.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 200 }
+        $loc = $w.Position.Location
+        if ($w.Permission -eq 'Denied' -or $loc.IsUnknown) {
+            $ui.CityResult.Text = 'Windows did not share your location. Turn on Settings > Privacy & security > Location (and "Let desktop apps access your location"), or type your city and click Find.'
+            return $false
+        }
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        $lat = ([Math]::Round($loc.Latitude, 2)).ToString('0.##', $inv); $lon = ([Math]::Round($loc.Longitude, 2)).ToString('0.##', $inv)
+    } finally { $w.Dispose() }
+    $name = ''
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $r = Invoke-RestMethod "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=$lat&longitude=$lon&localityLanguage=en" -TimeoutSec 15
+        $name = (@($r.city, $r.locality, $r.countryName) | Where-Object { $_ } | Select-Object -First 1)
+        $full = (@($r.city, $r.principalSubdivision, $r.countryName) | Where-Object { $_ } | Select-Object -Unique) -join ', '
+    } catch { }
+    if (-not $name) { $name = "$lat, $lon"; $full = $name }
+    $script:weather = @{ city = [string]$name; lat = $lat; lon = $lon }
+    $ui.CityBox.Text = $name
+    $ui.CityResult.Text = "Using your location: $full"
+    $true
+}
+$ui.CityHere.Add_Click({ try { if (Find-MyLocation) { Request-FreshPreview } } catch { $ui.CityResult.Text = "Could not find your location: $($_.Exception.Message)" } })
+
+# ---------- wallpaper ----------
+
+$ui.WallBtn.Add_Click({
+    $d = New-Object Microsoft.Win32.OpenFileDialog
+    $d.Filter = 'Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.webp'
+    $d.InitialDirectory = [Environment]::GetFolderPath('MyPictures')
+    if (-not $d.ShowDialog($win)) { return }
+    try {
+        $ext = [IO.Path]::GetExtension($d.FileName).ToLowerInvariant()
+        $name = "wallpaper$ext"
+        Copy-Item -LiteralPath $d.FileName -Destination (Join-Path $Root $name) -Force
+        $script:wallpaper = $name
+        Show-Wallpaper; Request-Preview
+        Set-Status 'New picture chosen. Click Save and update to use it.'
+    } catch { Set-Status "Could not copy that picture: $($_.Exception.Message)" $true }
+})
+
+# ---------- save ----------
+
+# What the window shows, as settings. Throws a plain message when something typed is not valid.
+# $lookup: look the city up if it was edited (Save does; the preview uses the last found place).
+function Get-Changes([bool]$lookup) {
+    $c = [ordered]@{}
+    Save-Layout
+    $lk = $script:layouts.lock; $hm = $script:layouts.home
+    $c.theme = @('pills', 'terminal')[$lk.theme]
+    $c.home_theme = @('pills', 'terminal')[$hm.theme]
+    $c.music_style = @('pill', 'card')[$ui.MusicBox.SelectedIndex]
+    $c.desktop = @('no', 'yes')[[int][bool]$ui.DeskOn.IsChecked]
+    $c.desktop_pet = @('no', 'yes')[[int][bool]$ui.DeskPet.IsChecked]
+    foreach ($pair in @(@('show', '_place', $lk), @('home_show', '_home_place', $hm))) {
+        $l = $pair[2]
+        $on = @($rows.Keys | Where-Object { $l.on[$_] })
+        if ($on.Count -eq $rows.Count) { $c[$pair[0]] = 'all' } elseif ($on.Count) { $c[$pair[0]] = $on -join ', ' } else { $c[$pair[0]] = 'none' }
+        foreach ($k in $rows.Keys) { if ($rows[$k].combo) { $c["$k$($pair[1])"] = $spotKeys[$l.spot[$k]] } }
+    }
+
+    foreach ($g in @(@('grok_day', $ui.GrokDay), @('grok_month', $ui.GrokMonth))) {
+        $t = $g[1].Text.Trim().TrimEnd('%')
+        if ($t -ne '' -and $null -eq (Get-SettingPct $t)) { throw "Grok usage must be a number from 0 to 100 (or blank)." }
+        $c[$g[0]] = $t
+    }
+    $repo = $ui.GhRepo.Text.Trim()
+    if ($repo -match '^https?://github\.com/') { $repo = ($repo -replace '^https?://github\.com/', '' -replace '(\.git)?/?$', '') }
+    if ($repo -ne '' -and $repo -notmatch '^[\w.-]+/[\w.-]+$') { throw 'The repository must look like owner/name.' }
+    $c.github_repo = $repo
+
+    if ($lookup -and $ui.CityBox.Text.Trim() -ne $script:weather.city) { if (-not (Find-City)) { throw $ui.CityResult.Text } }
+    $c.weather_city = $script:weather.city; $c.weather_lat = $script:weather.lat; $c.weather_lon = $script:weather.lon
+    if ($script:wallpaper) { $c.wallpaper = $script:wallpaper }
+    $c
+}
+function Get-TasksText { ($ui.TasksBox.Text -replace "`r`n", "`n" -replace "`n", "`r`n").TrimEnd() + "`r`n" }
+
+function Save-All {
+    $c = Get-Changes $true
+    Save-Settings $settingsPath $c
+    [IO.File]::WriteAllText($tasksPath, (Get-TasksText), $Utf8)
+    # the desktop app reads settings.txt itself; start it if it is wanted and not running (it allows one copy)
+    if (-not $SelfTest -and ($c.desktop -eq 'yes' -or $c.desktop_pet -eq 'yes')) { Start-Process wscript.exe -ArgumentList "`"$(Join-Path $PSScriptRoot 'run-desktop.vbs')`"" }
+}
+
+# ---------- live preview: a draft copy of the settings, drawn by preview.ps1 (never sets the lock screen) ----------
+
+$previewDir = Join-Path $env:TEMP 'LockWidgets-preview'
+$draftSettings = Join-Path $previewDir 'settings.txt'
+$draftTasks = Join-Path $previewDir 'tasks.txt'
+$script:pproc = $null; $script:pending = $false; $script:needFresh = $true; $script:dataKey = $null
+
+function Start-Preview {
+    if ($script:pproc -and -not $script:pproc.HasExited) { $script:pending = $true; return }
+    try { $c = Get-Changes $false } catch { Set-Status $_.Exception.Message $true; return }
+    $tasks = Get-TasksText
+    # data the cached preview cannot reuse: typed numbers, repo, place, tasks
+    $key = "$($c.grok_day)|$($c.grok_month)|$($c.github_repo)|$($c.weather_lat)|$($c.weather_lon)|$tasks"
+    if ($key -ne $script:dataKey) { $script:needFresh = $true; $script:dataKey = $key }
+    New-Item -ItemType Directory -Force $previewDir | Out-Null
+    if (Test-Path $settingsPath) { Copy-Item $settingsPath $draftSettings -Force } else { [IO.File]::WriteAllText($draftSettings, '', $Utf8) }
+    Save-Settings $draftSettings $c
+    if ($script:screen -eq 'home') {
+        # draw the home layout: its theme, list and spots stand in for the lock screen's in the draft
+        $hs = Get-HomeSettings (Read-Settings $draftSettings)
+        $o = [ordered]@{ theme = $hs.theme; show = $hs.show }
+        foreach ($k in $script:HomePlaceDefaults.Keys) { $o["$($k)_place"] = $hs["$($k)_place"] }
+        # behind it, the real desktop picture (the undimmed one: the Terminal look dims it itself)
+        $wall = [string](Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+        $orig = Join-Path $Root 'output\desktop\wallpaper_original.txt'
+        if ($wall -like '*home_dim.jpg' -and (Test-Path -LiteralPath $orig)) { $wall = ([IO.File]::ReadAllText($orig)).Trim() }
+        if ($wall -and (Test-Path -LiteralPath $wall)) { $o.wallpaper = $wall }
+        Save-Settings $draftSettings $o
+    }
+    [IO.File]::WriteAllText($draftTasks, $tasks, $Utf8)
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'preview.ps1')`"", '-Root', "`"$Root`"",
+        '-SettingsPath', "`"$draftSettings`"", '-OutDir', "`"$previewDir`"", '-TasksPath', "`"$draftTasks`"")
+    if ($script:needFresh) { $a += '-Fresh'; $script:needFresh = $false }
+    $script:pstart = (Get-Date).AddSeconds(-1)
+    $script:pproc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $a
+    $ui.PreviewLabel.Text = 'Preview - updating...'
+    $pollPreview.Start()
+}
+$pollPreview = New-Object Windows.Threading.DispatcherTimer
+$pollPreview.Interval = [TimeSpan]::FromMilliseconds(250)
+$pollPreview.Add_Tick({
+    if (-not $script:pproc.HasExited) { return }
+    $pollPreview.Stop()
+    $png = Get-ChildItem $previewDir -Filter 'lock_*.png' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+    if ($png -and $png.LastWriteTime -ge $script:pstart) {
+        $ui.Preview.Source = Get-Bitmap $png.FullName 1400; $ui.PreviewNote.Visibility = 'Collapsed'
+        if ($script:screen -eq 'home') { $ui.PreviewLabel.Text = 'Your home screen (desktop widgets; your desktop picture shows behind them)' }
+        else { $ui.PreviewLabel.Text = 'Preview (not saved yet: click Save to put it on your lock screen)' }
+    } else { $ui.PreviewLabel.Text = 'Preview - could not draw it; see the status below' }
+    if ($script:pending) { $script:pending = $false; Start-Preview }
+})
+$debounce = New-Object Windows.Threading.DispatcherTimer
+$debounce.Interval = [TimeSpan]::FromMilliseconds(600)
+$debounce.Add_Tick({ $debounce.Stop(); Start-Preview })
+function Request-Preview { if ($script:loading) { return }; $debounce.Stop(); $debounce.Start() }
+function Request-FreshPreview { $script:needFresh = $true; Request-Preview }
+
+$ui.ThemeBox.Add_SelectionChanged({ Request-Preview })
+$ui.MusicBox.Add_SelectionChanged({ Request-Preview })
+foreach ($v in $rows.Values) {
+    $v.cb.Add_Checked({ Request-Preview }); $v.cb.Add_Unchecked({ Request-Preview })
+    if ($v.combo) { $v.combo.Add_SelectionChanged({ Request-Preview }) }
+}
+foreach ($tb in $ui.GrokDay, $ui.GrokMonth, $ui.GhRepo, $ui.TasksBox) { $tb.Add_TextChanged({ Request-Preview }) }
+
+$script:proc = $null
+$timer = New-Object Windows.Threading.DispatcherTimer
+$timer.Interval = [TimeSpan]::FromMilliseconds(500)
+$timer.Add_Tick({
+    if (-not $script:proc.HasExited) { return }
+    $timer.Stop(); $ui.SaveBtn.IsEnabled = $true
+    if ($script:screen -eq 'home') {
+        # the desktop widgets read settings.txt within 5 seconds; show the home layout, not the lock screen picture
+        Set-Status 'Saved. Your home screen updates in a few seconds (the lock screen is updated too).'
+        Start-Preview; return
+    }
+    $png = Show-LatestLockScreen
+    if ($script:proc.ExitCode -eq 0 -and $png -and $png.LastWriteTime -ge $script:started) { Set-Status 'Saved. Your lock screen is updated; press Windows + L to see it.'; $ui.PreviewLabel.Text = 'Your lock screen (saved)' }
+    else {
+        $log = Join-Path $Root 'logs\update.log'
+        $last = ''; if (Test-Path $log) { $last = (Get-Content $log -Tail 1) }
+        Set-Status "Saved, but the lock screen did not update. $last" $true
+    }
+})
+
+$ui.SaveBtn.Add_Click({
+    try { Save-All } catch { Set-Status $_.Exception.Message $true; return }
+    $ui.SaveBtn.IsEnabled = $false
+    Set-Status 'Saved. Drawing your lock screen...'
+    $script:started = (Get-Date).AddSeconds(-1)
+    $script:proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'update.ps1')`"")
+    $timer.Start()
+})
+$ui.FolderBtn.Add_Click({ Start-Process explorer.exe $Root })
+
+[void](Show-LatestLockScreen)
+# Once the window is up: find the weather place if there is none yet, then draw the first preview
+$win.Add_ContentRendered({
+    if ($SelfTest) { return }
+    if (-not $script:weather.lat) { try { [void](Find-MyLocation) } catch { } }
+    Start-Preview
+})
+
+if ($SelfTest) {
+    # Off screen: render a picture of the window, then save with a few changes
+    $win.WindowStartupLocation = 'Manual'; $win.Left = -3000; $win.Top = 0; $win.ShowActivated = $false; $win.ShowInTaskbar = $false
+    $win.Show(); $win.UpdateLayout()
+    if ($Shot) {
+        # second picture scrolled to the bottom: <name>-2.png
+        foreach ($i in 1, 2) {
+            if ($i -eq 2) { $win.Content.Children[0].ScrollToEnd(); $win.UpdateLayout() }
+            $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap ([int]$win.ActualWidth), ([int]$win.ActualHeight), 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
+            $bmp.Render($win.Content)
+            $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+            $path = $Shot; if ($i -eq 2) { $path = $Shot -replace '\.png$', '-2.png' }
+            $fs = [IO.File]::Create($path); try { $enc.Save($fs) } finally { $fs.Dispose() }
+        }
+    }
+    $ui.ThemeBox.SelectedIndex = 1
+    $ui.MusicBox.SelectedIndex = 1
+    $rows['codex'].cb.IsChecked = $false
+    $rows['github'].combo.SelectedIndex = [array]::IndexOf($spotKeys, 'middle-right')
+    $ui.GrokDay.Text = '33'
+    $ui.GhRepo.Text = 'https://github.com/octo/hello.git'
+    $ui.TasksBox.Text = "[x] One`r`nTwo"
+    # home screen: its own theme, list and spot; the lock screen keeps its own
+    $ui.ScrHome.IsChecked = $true
+    $ui.ThemeBox.SelectedIndex = 0
+    $rows['tasks'].cb.IsChecked = $false
+    $rows['github'].combo.SelectedIndex = [array]::IndexOf($spotKeys, 'top-right')
+    Save-All
+    $win.Close()
+    return
+}
+[void]$win.ShowDialog()

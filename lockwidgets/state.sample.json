@@ -1,0 +1,10 @@
+{
+  "updated_at": "2026-12-08T20:25:00+08:00",
+  "llm": [
+    {"id": "claude", "session_pct": 62, "weekly_pct": 41},
+    {"id": "codex",  "session_pct": 24, "weekly_pct": 80},
+    {"id": "grok",   "day_pct": 30,     "month_pct": 17}
+  ],
+  "tasks": {"open": 3, "completed_since_last": 1},
+  "notifications": {"unread": 8}
+}
