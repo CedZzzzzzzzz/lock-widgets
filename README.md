@@ -176,7 +176,7 @@ If you put a token in `settings.txt` yourself, don't commit that file.
 
 ## Credits
 
-- Claude logo from [Simple Icons](https://simpleicons.org) (CC0). Claude, Codex, Grok, GitHub, Spotify and YouTube are trademarks of their respective owners. This project is not affiliated with them.
+- Claude and OpenAI logos from [Simple Icons](https://simpleicons.org) (CC0); Grok logo from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). Claude, Codex, OpenAI, Grok, GitHub, Spotify and YouTube are trademarks of their respective owners. This project is not affiliated with them.
 - Weather data by [Open-Meteo](https://open-meteo.com).
 - Fonts: Inter, Geist Mono and Doto via Google Fonts.
 
