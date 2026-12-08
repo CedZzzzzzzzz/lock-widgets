@@ -19,6 +19,19 @@ try {
         $ok = $p.ExitCode -eq 0 -and -not $e -and (Test-Path $shot) -and (Get-Item $shot).Length -gt 100KB -and (Test-Path ($shot -replace '\.png$', '-pet.png'))
         if ($ok) { Write-Host "ok   desktop $theme" } else { Write-Host "FAIL desktop $theme (exit $($p.ExitCode)) $e"; $failed++ }
     }
+
+    # ticking off a tasks.txt task: the desktop's own code, on a copy of the file
+    $src = [IO.File]::ReadAllText((Join-Path $root 'app\desktop.ps1'))
+    $a = $src.IndexOf('# ---------- ticking off tasks'); $b = $src.IndexOf('function Update-TaskJobs')
+    $Root = $tmp; $Utf8 = New-Object Text.UTF8Encoding $false; $tasksPath = Join-Path $tmp 'tasks.txt'
+    function Build-All { }; function Write-DeskLog([string]$m) { Write-Host "  log: $m" }
+    . ([ScriptBlock]::Create($src.Substring($a, $b - $a)))
+    [IO.File]::WriteAllText($tasksPath, "[x] Old`r`nReview PR #142`r`n`r`nBook dentist`r`n", $Utf8)
+    Complete-Task ([pscustomobject]@{ title = 'Book dentist'; line = 3 })
+    Complete-Task ([pscustomobject]@{ title = 'Edited since'; line = 1 })   # line no longer holds it: left alone
+    $t = [IO.File]::ReadAllText($tasksPath)
+    $ok = $t -eq "[x] Old`r`nReview PR #142`r`n`r`n[x] Book dentist`r`n" -and (Test-TaskDone ([pscustomobject]@{ title = 'Book dentist'; line = 3 })) -and -not (Test-TaskTickable ([pscustomobject]@{ title = 'x' }))
+    if ($ok) { Write-Host 'ok   task ticked off in tasks.txt' } else { Write-Host "FAIL task tick-off: $t"; $failed++ }
 } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 $log = Join-Path $root 'logs\update.log'
 if (Test-Path $log) { $bad = @(Get-Content $log -Tail 20 | Where-Object { $_ -match 'desktop drawing failed' }); if ($bad.Count) { Write-Host "FAIL log: $($bad[-1])"; $failed++ } }

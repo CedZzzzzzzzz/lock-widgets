@@ -67,10 +67,9 @@ try {
     # Desktop shortcut to the settings window
     $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Lock Widgets.lnk'
     $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-    $sc.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $sc.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dest\app\settings-ui.ps1`""
+    $sc.TargetPath = "$env:SystemRoot\System32\wscript.exe"
+    $sc.Arguments = "`"$dest\app\run-settings.vbs`""
     $sc.WorkingDirectory = $dest
-    $sc.WindowStyle = 7   # minimized, so no console flashes up
     $sc.Description = 'Lock Widgets settings'
     $sc.IconLocation = "$dest\app\lockwidgets.ico,0"
     $sc.Save()
@@ -100,7 +99,7 @@ try {
     # 4. First refresh, then open the folder
     Write-Host 'Drawing your first lock screen...'
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dest 'app\update.ps1') -Preview
-    Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$dest\app\settings-ui.ps1`"")
+    Start-Process wscript.exe -ArgumentList "`"$dest\app\run-settings.vbs`""
     Write-Host ''
     Write-Host 'Done. The Lock Widgets window is open; change things there any time with the Lock Widgets icon on your desktop. Press Windows + L to see the lock screen.' -ForegroundColor Green
     if ($Elevated) { Read-Host 'Press Enter to close' | Out-Null }

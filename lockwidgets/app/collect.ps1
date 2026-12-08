@@ -8,6 +8,8 @@ param(
     [string]$CodexDir = "$HOME\.codex\sessions",
     [string]$ClaudeUsagePath = '',   # default: <Root>\output\claude_usage.json (claude-statusline.ps1 writes it)
     [string]$GitHubPath = '',        # default: <Root>\github.dat (connect-github.ps1 writes it)
+    [string]$TodoistPath = '',       # default: <Root>\todoist.dat (the settings window writes it, encrypted)
+    [string]$CalendarPath = '',      # default: <Root>\calendar.dat (the calendar's secret iCal address, encrypted)
     [string]$Cache = '',
     [string]$TasksPath = '',         # default: <Root>\tasks.txt             # settings preview: reuse the data blocks in this file if it exists, else gather and save them there
     [string]$LogPath = '',
@@ -22,6 +24,8 @@ if (-not $LogPath) { $LogPath = Join-Path $Root 'logs\update.log' }
 if (-not $ClaudeUsagePath) { $ClaudeUsagePath = Join-Path $Root 'output\claude_usage.json' }
 if (-not $TasksPath) { $TasksPath = Join-Path $Root 'tasks.txt' }
 if (-not $GitHubPath) { $GitHubPath = Join-Path $Root 'github.dat' }
+if (-not $TodoistPath) { $TodoistPath = Join-Path $Root 'todoist.dat' }
+if (-not $CalendarPath) { $CalendarPath = Join-Path $Root 'calendar.dat' }
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Utf8 = New-Object Text.UTF8Encoding $false
 
@@ -95,7 +99,7 @@ if ($cached) {
     $llm = $null; $world = $null   # JSON turns a 1-item list into an object; the page needs lists
     if ($cached.llm) { $llm = @($cached.llm) }
     $tasks = $cached.tasks; $github = $cached.github; $streak = $cached.streak; $notifications = $cached.notifications
-    $weather = $cached.weather; $system = $cached.system; $media = $cached.media
+    $weather = $cached.weather; $system = $cached.system; $media = $cached.media; $meeting = $cached.meeting
     if ($cached.world) { $world = @($cached.world) }
 } else {   # sources below are not indented under this else, to keep the diff small
 
@@ -180,18 +184,104 @@ if ($llm.Count -eq 0) { $llm = $null }
 $tasks = Get-Source 'tasks' {
     $p = $TasksPath
     if (-not (Test-Path $p)) { return $null }
-    $open = @(); $done = 0
+    $open = @(); $done = 0; $list = @(); $n = -1
     foreach ($line in [IO.File]::ReadAllLines($p)) {
+        $n++
         $t = $line.Trim()
         if ($t -eq '') { continue }
         if ($t -match '^\[[xX]\]') { $done++ }
-        else { $open += ($t -replace '^\[\s?\]\s*', '') }
+        else {
+            $open += ($t -replace '^\[\s?\]\s*', '')
+            # line = where it is in tasks.txt, so the desktop widgets can tick it off
+            if ($list.Count -lt 3) { $list += [ordered]@{ title = $open[-1]; line = $n } }
+        }
     }
     $prevDone = $done
     if ($previous -and $previous.tasks -and $null -ne $previous.tasks.done) { $prevDone = [int]$previous.tasks.done }
     $next = $null
     if ($open.Count) { $next = $open[0] }
-    [ordered]@{ open = $open.Count; next = $next; done = $done; completed_since_last = [Math]::Max(0, $done - $prevDone) }
+    [ordered]@{ open = $open.Count; next = $next; done = $done; completed_since_last = [Math]::Max(0, $done - $prevDone); items = $list; source = 'tasks' }
+}
+
+# Todoist, when connected, replaces tasks.txt: overdue and today's tasks (open counts these), then the
+# next 7 days so the widget still has something to say when today is clear. Most urgent first.
+# A failure hides the widget rather than falling back to an out-of-date tasks.txt.
+if (Test-Path $TodoistPath) {
+    $tasks = Get-Source 'todoist' {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $h = @{ Authorization = "Bearer $(Unprotect-LwSecret $TodoistPath)" }
+        $items = @(); $cursor = $null; $pages = 0
+        do {
+            $u = 'https://api.todoist.com/api/v1/tasks/filter?limit=200&query=' + [uri]::EscapeDataString('overdue | today | next 7 days')
+            if ($cursor) { $u += '&cursor=' + [uri]::EscapeDataString($cursor) }
+            $r = Invoke-RestMethod $u -Headers $h -TimeoutSec 15
+            $items += @($r.results); $cursor = $r.next_cursor; $pages++
+        } while ($cursor -and $pages -lt 5)
+        $today = $now.ToString('yyyy-MM-dd', $Inv)
+        $all = @($items | Where-Object { $_ -and -not $_.checked } | Sort-Object @{ e = { [string]$_.due.date -gt $today } }, @{ e = { - [int]$_.priority } }, @{ e = { [string]$_.due.date } }, @{ e = { [int]$_.day_order } })
+        $open = @($all | Where-Object { [string]$_.due.date -le $today })
+        $done = 0
+        try {
+            $since = $now.Date.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $Inv); $until = $now.Date.AddDays(1).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $Inv)
+            $c = Invoke-RestMethod "https://api.todoist.com/api/v1/tasks/completed/by_completion_date?limit=200&since=$since&until=$until" -Headers $h -TimeoutSec 15
+            $done = @($c.items | Where-Object { $_ }).Count
+        } catch { Write-LwLog "todoist: completed tasks failed: $($_.Exception.Message)" }
+        $prevDone = $done
+        if ($previous -and $previous.tasks -and $null -ne $previous.tasks.done) { $prevDone = [int]$previous.tasks.done }
+        # top three for the Terminal list: p = 1 (urgent) to 4, as Todoist's apps show it; due = OVERDUE, TODAY, TMRW or a weekday
+        $list = @()
+        foreach ($x in @($all | Select-Object -First 3)) {
+            $d = ([string]$x.due.date); if ($d.Length -gt 10) { $d = $d.Substring(0, 10) }
+            $due = 'TODAY'
+            if ($d -and $d -lt $today) { $due = 'OVERDUE' }
+            elseif ($d -gt $today) { $dd = [DateTime]::ParseExact($d, 'yyyy-MM-dd', $Inv); $due = $(if ($dd -eq $now.Date.AddDays(1)) { 'TMRW' } else { $dd.ToString('ddd', $Inv).ToUpper() }) }
+            $list += [ordered]@{ id = [string]$x.id; title = [string]$x.content; p = 5 - [Math]::Max(1, [Math]::Min(4, [int]$x.priority)); due = $due }
+        }
+        $next = $null
+        if ($list.Count) { $next = $list[0].title; if ($list[0].due -eq 'TMRW') { $next += ' (tomorrow)' } elseif ($list[0].due -ne 'TODAY' -and $list[0].due -ne 'OVERDUE') { $next += " ($($list[0].due.Substring(0,1))$($list[0].due.Substring(1).ToLower()))" } }
+        if (-not $all.Count) { return $null }   # nothing this week: hide the widget
+        [ordered]@{ open = $open.Count; next = $next; done = $done; completed_since_last = [Math]::Max(0, $done - $prevDone); items = $list; source = 'todoist' }
+    }
+}
+
+# ---------- calendar ----------
+
+# The calendar's secret iCal address (Google: Settings > your calendar > Integrate calendar). The feed is read
+# at most every 15 minutes; only the next event is kept (output\calendar_next.json), not the calendar itself.
+$meeting = $null
+if (Test-Path $CalendarPath) {
+    $meeting = Get-Source 'calendar' {
+        . (Join-Path $PSScriptRoot 'calendar.ps1')
+        $cachePath = Join-Path $OutDir 'calendar_next.json'
+        $evs = @(); $fresh = $false
+        if (Test-Path $cachePath) {
+            $c = [IO.File]::ReadAllText($cachePath) | ConvertFrom-Json
+            if (($now - [DateTime]::Parse($c.fetched, $Inv)).TotalMinutes -lt 15) {
+                $fresh = $true
+                # the cached list holds the next few events: drop the ones that ended
+                $evs = @(foreach ($x in @($c.events)) { if (-not $x) { continue }; $e = @{ title = [string]$x.title; start = [DateTime]::Parse($x.start, $Inv); end = [DateTime]::Parse($x.end, $Inv) }; if ($e.end -gt $now -or ($e.end -eq $e.start -and $e.start -ge $now)) { $e } })
+            }
+        }
+        if (-not $fresh) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8
+            $text = $wc.DownloadString((Unprotect-LwSecret $CalendarPath)); $wc.Dispose()
+            if ($text -notmatch 'BEGIN:VCALENDAR') { throw 'the calendar address did not return a calendar' }
+            # keep the next five (7 days ahead), so the list moves on between downloads
+            $list = @(); $t = $now
+            for ($i = 0; $i -lt 5; $i++) {
+                $e = Get-NextIcsEvent $text $t 168   # the next 7 days
+                if (-not $e) { break }
+                $list += [ordered]@{ title = $e.title; start = $e.start.ToString('s', $Inv); end = $e.end.ToString('s', $Inv) }
+                $evs += $e
+                $t = $e.start.AddSeconds(1); if ($e.end -gt $t) { $t = $e.end }
+            }
+            if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force $OutDir | Out-Null }
+            [IO.File]::WriteAllText($cachePath, ([ordered]@{ fetched = $now.ToString('s', $Inv); events = $list } | ConvertTo-Json -Depth 4), $Utf8)
+        }
+        if (-not $evs.Count) { return $null }
+        [ordered]@{ label = (Format-IcsEvent $evs[0] $now); events = @($evs | Select-Object -First 3 | ForEach-Object { Format-IcsRow $_ $now }) }
+    }
 }
 
 # ---------- GitHub ----------
@@ -359,7 +449,7 @@ $world = @(Get-Source 'world clocks' {
 if ($world.Count -eq 0) { $world = $null }
 
 if ($Cache) {
-    $blocks = [ordered]@{ llm = $llm; tasks = $tasks; github = $github; streak = $streak; notifications = $notifications; weather = $weather; system = $system; media = $media; world = $world }
+    $blocks = [ordered]@{ llm = $llm; tasks = $tasks; github = $github; streak = $streak; notifications = $notifications; weather = $weather; system = $system; media = $media; world = $world; meeting = $meeting }
     Get-Source 'cache' { [IO.File]::WriteAllText($Cache, ($blocks | ConvertTo-Json -Depth 8), $Utf8) } | Out-Null
 }
 }   # end of: sources (skipped when the preview cache was reused)
@@ -374,6 +464,7 @@ if (-not (Test-Shown $S 'tasks')) { $tasks = $null }
 if (-not (Test-Shown $S 'github')) { $github = $null }
 if (-not (Test-Shown $S 'streak')) { $streak = $null }
 if (-not (Test-Shown $S 'world')) { $world = $null }
+if (-not (Test-Shown $S 'meeting')) { $meeting = $null }
 if ($system) {
     if (-not (Test-Shown $S 'system')) { $system.cpu = $null; $system.mem = $null }
     if (-not (Test-Shown $S 'battery')) { $system.battery = $null }
@@ -385,6 +476,7 @@ $spots = 'top-left', 'top-middle', 'top-right', 'below-clock', 'middle-left', 'm
 $place = [ordered]@{
     music = 'top-left'; weather = 'top-left'; notifications = 'top-right'; system = 'top-right'; battery = 'top-right'
     claude = 'below-clock'; codex = 'below-clock'; grok = 'below-clock'; tasks = 'bottom-left'; github = 'bottom-right'; streak = 'bottom-left'
+    meeting = 'bottom-left'; world = 'top-middle'
 }
 foreach ($k in @($place.Keys)) {
     $v = ([string]$S["$($k)_place"]).Trim().ToLowerInvariant()
@@ -418,6 +510,7 @@ $state = [ordered]@{
     system        = $system
     media         = $media
     world         = $world
+    meeting       = $meeting
     place         = $place
 }
 

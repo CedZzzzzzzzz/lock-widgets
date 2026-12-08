@@ -6,6 +6,11 @@
 param([string]$Root = (Split-Path -Parent $PSScriptRoot), [switch]$SelfTest, [string]$Shot = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+# Own taskbar identity: otherwise Windows groups this window under powershell.exe and shows the PowerShell icon
+try {
+    Add-Type -Namespace LwShell -Name AppId -MemberDefinition '[DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);'
+    [void][LwShell.AppId]::SetCurrentProcessExplicitAppUserModelID('LockWidgets.Settings')
+} catch { }
 . (Join-Path $PSScriptRoot 'settings.ps1')
 $settingsPath = Join-Path $Root 'settings.txt'
 $tasksPath = Join-Path $Root 'tasks.txt'
@@ -20,8 +25,9 @@ $Widgets = @(
     @{ k = 'grok'; n = 'Grok usage'; p = 'below-clock' }, @{ k = 'music'; n = 'Music (Spotify)'; p = 'top-left' },
     @{ k = 'weather'; n = 'Weather'; p = 'top-left' }, @{ k = 'notifications'; n = 'Notifications'; p = 'top-right' },
     @{ k = 'system'; n = 'CPU and memory'; p = 'top-right' }, @{ k = 'battery'; n = 'Battery'; p = 'top-right' },
-    @{ k = 'tasks'; n = 'Tasks'; p = 'bottom-left' }, @{ k = 'github'; n = 'GitHub'; p = 'bottom-right' },
-    @{ k = 'streak'; n = 'GitHub streak'; p = 'bottom-left' }, @{ k = 'world'; n = 'World clocks (Terminal theme)'; p = '' },
+    @{ k = 'tasks'; n = 'Tasks'; p = 'bottom-left' }, @{ k = 'meeting'; n = 'Next calendar event'; p = 'bottom-left' },
+    @{ k = 'github'; n = 'GitHub'; p = 'bottom-right' },
+    @{ k = 'streak'; n = 'GitHub streak'; p = 'bottom-left' }, @{ k = 'world'; n = 'World clocks'; p = 'top-middle' },
     @{ k = 'pet'; n = 'Pet'; p = '' }, @{ k = 'clock'; n = 'Clock (desktop only; Windows draws it on the lock screen)'; p = '' }
 )
 
@@ -57,11 +63,16 @@ $xaml = @'
           <TextBlock Style="{StaticResource H}" Text="Look"/>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
             <TextBlock Text="Theme" VerticalAlignment="Center"/>
             <ComboBox x:Name="ThemeBox" Grid.Column="1" Margin="0,0,0,8"><ComboBoxItem Content="Pills (dark capsules)"/><ComboBoxItem Content="Terminal (dark screen, mono text)"/></ComboBox>
-            <TextBlock Grid.Row="1" Text="Music widget" VerticalAlignment="Center"/>
-            <ComboBox x:Name="MusicBox" Grid.Row="1" Grid.Column="1"><ComboBoxItem Content="Compact (one line)"/><ComboBoxItem Content="Large (cover, progress bar)"/></ComboBox>
+            <TextBlock x:Name="LayoutLabel" Grid.Row="1" Text="Layout" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <StackPanel x:Name="LayoutPanel" Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8" Visibility="Collapsed">
+              <Button x:Name="LayoutRight" Content="Right side (clear of desktop icons)"/>
+              <Button x:Name="LayoutWhole" Content="Whole screen" Margin="8,0,0,0"/>
+            </StackPanel>
+            <TextBlock Grid.Row="2" Text="Music widget" VerticalAlignment="Center"/>
+            <ComboBox x:Name="MusicBox" Grid.Row="2" Grid.Column="1"><ComboBoxItem Content="Compact (one line)"/><ComboBoxItem Content="Large (cover, progress bar)"/></ComboBox>
           </Grid>
         </StackPanel></Border>
 
@@ -101,7 +112,31 @@ $xaml = @'
             <TextBlock DockPanel.Dock="Left" Text="Repository for CI status" Width="170" VerticalAlignment="Center" Foreground="#616161"/>
             <TextBox x:Name="GhRepo" ToolTip="owner/name, optional"/>
           </DockPanel>
-          <TextBlock Text="Grok" FontWeight="SemiBold"/>
+          <TextBlock Text="Todoist" FontWeight="SemiBold"/>
+          <DockPanel Margin="0,4,0,6">
+            <Button x:Name="TdBtn" DockPanel.Dock="Right" Content="Connect" Margin="10,0,0,0" VerticalAlignment="Top"/>
+            <TextBlock x:Name="TdStatus" Style="{StaticResource Note}"/>
+          </DockPanel>
+          <StackPanel x:Name="TdPastePanel" Visibility="Collapsed" Margin="0,0,0,6">
+            <TextBlock Style="{StaticResource Note}" Text="Todoist opened in your browser (Settings, Integrations, Developer). Copy the API token and paste it here."/>
+            <DockPanel Margin="0,6,0,0">
+              <Button x:Name="TdSave" DockPanel.Dock="Right" Content="Save token" Margin="10,0,0,0"/>
+              <PasswordBox x:Name="TdToken" Padding="4,4"/>
+            </DockPanel>
+          </StackPanel>
+          <TextBlock Text="Google Calendar" FontWeight="SemiBold" Margin="0,6,0,0"/>
+          <DockPanel Margin="0,4,0,6">
+            <Button x:Name="CalBtn" DockPanel.Dock="Right" Content="Connect" Margin="10,0,0,0" VerticalAlignment="Top"/>
+            <TextBlock x:Name="CalStatus" Style="{StaticResource Note}"/>
+          </DockPanel>
+          <StackPanel x:Name="CalPastePanel" Visibility="Collapsed" Margin="0,0,0,6">
+            <TextBlock Style="{StaticResource Note}" Text="Google Calendar settings opened in your browser. On the left under Settings for my calendars, click your calendar, then Integrate calendar. Copy the Secret address in iCal format and paste it here. Anyone with that address can read the calendar, so it is saved encrypted."/>
+            <DockPanel Margin="0,6,0,0">
+              <Button x:Name="CalSave" DockPanel.Dock="Right" Content="Save address" Margin="10,0,0,0"/>
+              <PasswordBox x:Name="CalUrl" Padding="4,4"/>
+            </DockPanel>
+          </StackPanel>
+          <TextBlock Text="Grok" FontWeight="SemiBold" Margin="0,6,0,0"/>
           <TextBlock Style="{StaticResource Note}" Margin="0,2,0,6" Text="Grok has no way to read your usage, so type the % from grok.com. Leave blank to hide."/>
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="Today %" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox x:Name="GrokDay" Width="60"/>
@@ -120,6 +155,28 @@ $xaml = @'
         </StackPanel></Border>
 
         <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="World clocks"/>
+          <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8" Text="Shown on the Terminal theme. Your city uses this PC's time; the others show their time and the difference from yours."/>
+          <DockPanel Margin="0,0,0,10">
+            <TextBlock DockPanel.Dock="Left" Text="Your city" Width="90" VerticalAlignment="Center"/>
+            <ComboBox x:Name="HomeCity" IsEditable="True" IsTextSearchEnabled="True"/>
+          </DockPanel>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0">
+              <Button x:Name="ClockUp" Content="Up" Margin="0,0,0,6"/>
+              <Button x:Name="ClockDown" Content="Down" Margin="0,0,0,6"/>
+              <Button x:Name="ClockRemove" Content="Remove"/>
+            </StackPanel>
+            <ListBox x:Name="ClockList" Height="132"/>
+          </DockPanel>
+          <DockPanel Margin="0,8,0,0">
+            <Button x:Name="ClockAdd" DockPanel.Dock="Right" Content="Add" Margin="8,0,0,0"/>
+            <ComboBox x:Name="ClockPick" IsEditable="True" IsTextSearchEnabled="True" ToolTip="Type a city or country"/>
+          </DockPanel>
+          <TextBlock x:Name="ClockNote" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Style="{StaticResource H}" Text="Wallpaper"/>
           <DockPanel>
             <Border DockPanel.Dock="Left" Width="160" Height="90" Background="#E5E5E5" CornerRadius="6" ClipToBounds="True">
@@ -134,7 +191,7 @@ $xaml = @'
 
         <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Style="{StaticResource H}" Text="Tasks"/>
-          <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6" Text="One task per line. Put [x] in front of a finished one; the pet is happy when you finish a task."/>
+          <TextBlock x:Name="TasksNote" Style="{StaticResource Note}" Margin="0,0,0,6" Text="One task per line. Put [x] in front of a finished one; the pet is happy when you finish a task."/>
           <TextBox x:Name="TasksBox" AcceptsReturn="True" Height="130" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" FontFamily="Cascadia Mono, Consolas"/>
         </StackPanel></Border>
       </StackPanel>
@@ -165,8 +222,8 @@ $xaml = @'
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join-Path $PSScriptRoot 'lockwidgets.ico'))) } catch { }
 $ui = @{}
-foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'DeskOn', 'DeskPet', 'ThemeBox','MusicBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
-    'GrokDay', 'GrokMonth', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
+foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'ThemeBox','MusicBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
+    'GrokDay', 'GrokMonth', 'TdBtn', 'TdStatus', 'TdPastePanel', 'TdSave', 'TdToken', 'CalBtn', 'CalStatus', 'CalPastePanel', 'CalSave', 'CalUrl', 'TasksNote', 'HomeCity', 'ClockList', 'ClockUp', 'ClockDown', 'ClockRemove', 'ClockAdd', 'ClockPick', 'ClockNote', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
     $ui[$n] = $win.FindName($n)
 }
 
@@ -240,6 +297,8 @@ function Show-Layout([string]$which) {
     $ui.ThemeBox.SelectedIndex = $l.theme
     foreach ($k in $rows.Keys) { $rows[$k].cb.IsChecked = $l.on[$k]; if ($rows[$k].combo) { $rows[$k].combo.SelectedIndex = $l.spot[$k] } }
     if ($which -eq 'home') { $ui.SaveBtn.Content = 'Save and update home screen' } else { $ui.SaveBtn.Content = 'Save and update lock screen' }
+    $vis = 'Collapsed'; if ($which -eq 'home') { $vis = 'Visible' }
+    $ui.LayoutLabel.Visibility = $vis; $ui.LayoutPanel.Visibility = $vis
     if ($which -eq 'home') {
         $ui.ScrNote.Text = 'Theme and widgets below are for the live widgets on your desktop. The right side keeps your desktop icons clear.'
         $ui.WidgetsNote.Text = 'Tick what you want on the desktop and pick where it goes. Places apply to the Pills theme.'
@@ -251,6 +310,16 @@ function Show-Layout([string]$which) {
 }
 $ui.ScrLock.Add_Checked({ if ($script:screen -ne 'lock') { Save-Layout; Show-Layout 'lock'; Request-Preview } })
 $ui.ScrHome.Add_Checked({ if ($script:screen -ne 'home') { Save-Layout; Show-Layout 'home'; Request-Preview } })
+
+# home screen layouts: fill every widget's place at once (the person can still change each one after)
+function Set-HomeLayout([string]$name) {
+    $set = $script:HomeLayouts[$name]
+    foreach ($k in $rows.Keys) { if ($rows[$k].combo -and $set[$k]) { $rows[$k].combo.SelectedIndex = [array]::IndexOf($spotKeys, $set[$k]) } }
+    if ($ui.ThemeBox.SelectedIndex -ne 0) { $ui.ThemeBox.SelectedIndex = 0 }   # places only apply to Pills
+    Request-Preview
+}
+$ui.LayoutRight.Add_Click({ Set-HomeLayout 'right' })
+$ui.LayoutWhole.Add_Click({ Set-HomeLayout 'whole' })
 
 # places only exist on the Pills theme
 $ui.ThemeBox.Add_SelectionChanged({ foreach ($v in $rows.Values) { if ($v.combo) { $v.combo.IsEnabled = ($ui.ThemeBox.SelectedIndex -eq 0) } } })
@@ -403,6 +472,197 @@ $ui.WallBtn.Add_Click({
 
 # ---------- save ----------
 
+# ---------- Todoist and Google Calendar (secrets saved encrypted for this Windows account) ----------
+$tdDat = Join-Path $Root 'todoist.dat'; $calDat = Join-Path $Root 'calendar.dat'
+function Clear-CalendarCache { Get-ChildItem (Join-Path $Root 'output') -Recurse -Filter 'calendar_next.json' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue }
+function Update-TdStatus {
+    if (Test-Path $tdDat) {
+        $ui.TdStatus.Text = "Connected. Today's and overdue tasks come from Todoist, so tasks you add on your phone show here too."; $ui.TdBtn.Content = 'Disconnect'
+        $ui.TasksNote.Text = 'Your tasks come from Todoist now. This list is kept for when you disconnect.'; $ui.TasksBox.IsEnabled = $false
+    } else {
+        $ui.TdStatus.Text = 'Not connected. Tasks come from the list in Tasks below.'; $ui.TdBtn.Content = 'Connect'
+        $ui.TasksNote.Text = 'One task per line. Put [x] in front of a finished one; the pet is happy when you finish a task.'; $ui.TasksBox.IsEnabled = $true
+    }
+}
+function Update-CalStatus {
+    if (Test-Path $calDat) { $ui.CalStatus.Text = 'Connected. Your next meeting shows in the Next calendar event widget.'; $ui.CalBtn.Content = 'Disconnect' }
+    else { $ui.CalStatus.Text = 'Not connected.'; $ui.CalBtn.Content = 'Connect' }
+}
+Update-TdStatus; Update-CalStatus
+$ui.TdBtn.Add_Click({
+    if (Test-Path $tdDat) { Remove-Item $tdDat -Force; $ui.TdPastePanel.Visibility = 'Collapsed'; Update-TdStatus; Request-FreshPreview; return }
+    Start-Process 'https://app.todoist.com/app/settings/integrations/developer'
+    $ui.TdPastePanel.Visibility = 'Visible'; [void]$ui.TdToken.Focus()
+})
+$ui.TdSave.Add_Click({
+    $t = $ui.TdToken.Password.Trim()
+    if (-not $t) { $ui.TdStatus.Text = 'Paste the API token first.'; return }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        [void](Invoke-RestMethod 'https://api.todoist.com/api/v1/tasks/filter?limit=1&query=today' -Headers @{ Authorization = "Bearer $t" } -TimeoutSec 15)
+    } catch { $ui.TdStatus.Text = "Todoist did not accept that token ($($_.Exception.Message)). Nothing was saved."; return }
+    Protect-LwSecret $tdDat $t
+    $ui.TdToken.Password = ''; $ui.TdPastePanel.Visibility = 'Collapsed'; Update-TdStatus; Request-FreshPreview
+})
+$ui.CalBtn.Add_Click({
+    if (Test-Path $calDat) { Remove-Item $calDat -Force; Clear-CalendarCache; $ui.CalPastePanel.Visibility = 'Collapsed'; Update-CalStatus; Request-FreshPreview; return }
+    Start-Process 'https://calendar.google.com/calendar/r/settings'
+    $ui.CalPastePanel.Visibility = 'Visible'; [void]$ui.CalUrl.Focus()
+})
+$ui.CalSave.Add_Click({
+    $u = $ui.CalUrl.Password.Trim() -replace '^webcals?://', 'https://'
+    if ($u -notmatch '^https://\S+$') { $ui.CalStatus.Text = 'That is not a calendar address: it starts with https://. Nothing was saved.'; return }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $wc = New-Object Net.WebClient; $text = $wc.DownloadString($u); $wc.Dispose()
+        if ($text -notmatch 'BEGIN:VCALENDAR') { throw 'it did not return a calendar' }
+    } catch { $ui.CalStatus.Text = "Could not read that calendar ($($_.Exception.Message)). Nothing was saved."; return }
+    Protect-LwSecret $calDat $u
+    Clear-CalendarCache
+    $ui.CalUrl.Password = ''; $ui.CalPastePanel.Visibility = 'Collapsed'; Update-CalStatus; Request-FreshPreview
+})
+
+# ---------- world clocks ----------
+# City|Country|Windows time zone id|code. Only zones this PC knows are offered.
+$script:cities = @(foreach ($line in @'
+Honolulu|USA|Hawaiian Standard Time|HNL
+Anchorage|USA|Alaskan Standard Time|ANC
+Los Angeles|USA|Pacific Standard Time|LAX
+San Francisco|USA|Pacific Standard Time|SFO
+Seattle|USA|Pacific Standard Time|SEA
+Vancouver|Canada|Pacific Standard Time|YVR
+Denver|USA|Mountain Standard Time|DEN
+Phoenix|USA|US Mountain Standard Time|PHX
+Mexico City|Mexico|Central Standard Time (Mexico)|MEX
+Chicago|USA|Central Standard Time|ORD
+Dallas|USA|Central Standard Time|DFW
+New York|USA|Eastern Standard Time|JFK
+Toronto|Canada|Eastern Standard Time|YYZ
+Miami|USA|Eastern Standard Time|MIA
+Bogota|Colombia|SA Pacific Standard Time|BOG
+Lima|Peru|SA Pacific Standard Time|LIM
+Santiago|Chile|Pacific SA Standard Time|SCL
+Buenos Aires|Argentina|Argentina Standard Time|EZE
+Sao Paulo|Brazil|E. South America Standard Time|GRU
+Reykjavik|Iceland|Greenwich Standard Time|KEF
+London|United Kingdom|GMT Standard Time|LHR
+Dublin|Ireland|GMT Standard Time|DUB
+Lisbon|Portugal|GMT Standard Time|LIS
+Paris|France|Romance Standard Time|CDG
+Madrid|Spain|Romance Standard Time|MAD
+Brussels|Belgium|Romance Standard Time|BRU
+Amsterdam|Netherlands|W. Europe Standard Time|AMS
+Berlin|Germany|W. Europe Standard Time|BER
+Rome|Italy|W. Europe Standard Time|FCO
+Zurich|Switzerland|W. Europe Standard Time|ZRH
+Stockholm|Sweden|W. Europe Standard Time|ARN
+Warsaw|Poland|Central European Standard Time|WAW
+Prague|Czechia|Central Europe Standard Time|PRG
+Athens|Greece|GTB Standard Time|ATH
+Helsinki|Finland|FLE Standard Time|HEL
+Kyiv|Ukraine|FLE Standard Time|KBP
+Istanbul|Turkey|Turkey Standard Time|IST
+Cairo|Egypt|Egypt Standard Time|CAI
+Johannesburg|South Africa|South Africa Standard Time|JNB
+Lagos|Nigeria|W. Central Africa Standard Time|LOS
+Nairobi|Kenya|E. Africa Standard Time|NBO
+Moscow|Russia|Russian Standard Time|SVO
+Riyadh|Saudi Arabia|Arab Standard Time|RUH
+Tel Aviv|Israel|Israel Standard Time|TLV
+Tehran|Iran|Iran Standard Time|IKA
+Dubai|United Arab Emirates|Arabian Standard Time|DXB
+Karachi|Pakistan|Pakistan Standard Time|KHI
+Mumbai|India|India Standard Time|BOM
+New Delhi|India|India Standard Time|DEL
+Bengaluru|India|India Standard Time|BLR
+Kathmandu|Nepal|Nepal Standard Time|KTM
+Dhaka|Bangladesh|Bangladesh Standard Time|DAC
+Bangkok|Thailand|SE Asia Standard Time|BKK
+Jakarta|Indonesia|SE Asia Standard Time|CGK
+Ho Chi Minh City|Vietnam|SE Asia Standard Time|SGN
+Singapore|Singapore|Singapore Standard Time|SIN
+Kuala Lumpur|Malaysia|Singapore Standard Time|KUL
+Manila|Philippines|Singapore Standard Time|MNL
+Hong Kong|China|China Standard Time|HKG
+Shanghai|China|China Standard Time|PVG
+Beijing|China|China Standard Time|PEK
+Taipei|Taiwan|Taipei Standard Time|TPE
+Perth|Australia|W. Australia Standard Time|PER
+Seoul|South Korea|Korea Standard Time|ICN
+Tokyo|Japan|Tokyo Standard Time|HND
+Adelaide|Australia|Cen. Australia Standard Time|ADL
+Brisbane|Australia|E. Australia Standard Time|BNE
+Sydney|Australia|AUS Eastern Standard Time|SYD
+Melbourne|Australia|AUS Eastern Standard Time|MEL
+Auckland|New Zealand|New Zealand Standard Time|AKL
+UTC|Coordinated Universal Time|UTC|UTC
+'@ -split "`r?`n") {
+    $f = $line -split '\|'
+    if ($f.Count -lt 4) { continue }
+    try { [void][TimeZoneInfo]::FindSystemTimeZoneById($f[2]) } catch { continue }
+    [pscustomobject]@{ name = $f[0]; country = $f[1]; tz = $f[2]; code = $f[3]; label = "$($f[0]), $($f[1])" }
+})
+$script:cities = @($script:cities | Sort-Object name)
+foreach ($c in $script:cities) { [void]$ui.ClockPick.Items.Add($c.label) }
+[void]$ui.HomeCity.Items.Add('(none)')
+foreach ($c in $script:cities) { [void]$ui.HomeCity.Items.Add($c.label) }
+
+# a typed or picked text -> city: exact label, then city name, then the first city or country starting with it
+function Find-ClockCity([string]$text) {
+    $t = $text.Trim(); if (-not $t) { return $null }
+    foreach ($test in { $_.label -eq $t }, { $_.name -eq $t }, { $_.name -like "$t*" }, { $_.country -like "$t*" }) {
+        $hit = @($script:cities | Where-Object $test)
+        if ($hit.Count) { return $hit[0] }
+    }
+    $null
+}
+
+# the chosen clocks: name, Windows zone, code (custom ones typed into settings.txt are kept as they are)
+$script:clocks = New-Object Collections.ArrayList
+foreach ($e in (([string]$S.world_clocks) -split ',')) {
+    $f = $e -split '\|'
+    if ($f.Count -ge 2 -and $f[0].Trim()) { $code = ''; if ($f.Count -gt 2) { $code = $f[2].Trim() }; [void]$script:clocks.Add([pscustomobject]@{ name = $f[0].Trim(); tz = $f[1].Trim(); code = $code }) }
+}
+function Show-Clocks([int]$select = -1) {
+    $ui.ClockList.Items.Clear()
+    foreach ($k in $script:clocks) {
+        $label = $k.name; $hit = @($script:cities | Where-Object { $_.name -eq $k.name -and $_.tz -eq $k.tz })
+        if ($hit.Count) { $label = $hit[0].label }
+        [void]$ui.ClockList.Items.Add($label)
+    }
+    if ($select -ge 0 -and $select -lt $script:clocks.Count) { $ui.ClockList.SelectedIndex = $select }
+}
+Show-Clocks
+$hc = ([string]$S.home_clock) -split '\|'
+if ($hc[0].Trim()) { $hit = Find-ClockCity $hc[0]; if ($hit -and $hit.name -eq $hc[0].Trim()) { $ui.HomeCity.SelectedItem = $hit.label } else { $ui.HomeCity.Text = $hc[0].Trim() } }
+else { $ui.HomeCity.SelectedIndex = 0 }
+$script:homeCode = ''; if ($hc.Count -gt 1) { $script:homeCode = $hc[1].Trim() }
+
+$ui.ClockAdd.Add_Click({
+    $c = Find-ClockCity $ui.ClockPick.Text
+    if (-not $c) { $ui.ClockNote.Text = 'Pick a city from the list (type a city or country to search).'; return }
+    if (@($script:clocks | Where-Object { $_.name -eq $c.name -and $_.tz -eq $c.tz }).Count) { $ui.ClockNote.Text = "$($c.name) is already on the list."; return }
+    [void]$script:clocks.Add([pscustomobject]@{ name = $c.name; tz = $c.tz; code = $c.code })
+    $ui.ClockNote.Text = ''; $ui.ClockPick.Text = ''
+    Show-Clocks ($script:clocks.Count - 1); Request-Preview
+})
+$ui.ClockRemove.Add_Click({
+    $i = $ui.ClockList.SelectedIndex; if ($i -lt 0) { return }
+    $script:clocks.RemoveAt($i); Show-Clocks ([Math]::Min($i, $script:clocks.Count - 1)); Request-Preview
+})
+foreach ($b in @(@($ui.ClockUp, -1), @($ui.ClockDown, 1))) {
+    $b[0].Tag = $b[1]
+    $b[0].Add_Click({
+        param($sender)
+        $i = $ui.ClockList.SelectedIndex; $j = $i + [int]$sender.Tag
+        if ($i -lt 0 -or $j -lt 0 -or $j -ge $script:clocks.Count) { return }
+        $x = $script:clocks[$i]; $script:clocks[$i] = $script:clocks[$j]; $script:clocks[$j] = $x
+        Show-Clocks $j; Request-Preview
+    })
+}
+$ui.HomeCity.Add_SelectionChanged({ Request-Preview })
+$ui.HomeCity.Add_LostFocus({ Request-Preview })
+
 # What the window shows, as settings. Throws a plain message when something typed is not valid.
 # $lookup: look the city up if it was edited (Save does; the preview uses the last found place).
 function Get-Changes([bool]$lookup) {
@@ -434,6 +694,15 @@ function Get-Changes([bool]$lookup) {
     if ($lookup -and $ui.CityBox.Text.Trim() -ne $script:weather.city) { if (-not (Find-City)) { throw $ui.CityResult.Text } }
     $c.weather_city = $script:weather.city; $c.weather_lat = $script:weather.lat; $c.weather_lon = $script:weather.lon
     if ($script:wallpaper) { $c.wallpaper = $script:wallpaper }
+
+    $c.world_clocks = (@($script:clocks | ForEach-Object { (@($_.name, $_.tz, $_.code) | Where-Object { $_ }) -join '|' }) -join ', ')
+    $ht = [string]$ui.HomeCity.Text
+    if ($ui.HomeCity.SelectedItem -eq '(none)' -or -not $ht.Trim() -or $ht -eq '(none)') { $c.home_clock = '' }
+    else {
+        $hit = @($script:cities | Where-Object { $_.label -eq $ht.Trim() -or $_.name -eq $ht.Trim() })
+        if ($hit.Count) { $c.home_clock = "$($hit[0].name)|$($hit[0].code)" }
+        else { $c.home_clock = ($ht.Trim() -replace '[|,]', ' ') + $(if ($script:homeCode) { "|$script:homeCode" } else { '' }) }
+    }
     $c
 }
 function Get-TasksText { ($ui.TasksBox.Text -replace "`r`n", "`n" -replace "`n", "`r`n").TrimEnd() + "`r`n" }
@@ -458,7 +727,7 @@ function Start-Preview {
     try { $c = Get-Changes $false } catch { Set-Status $_.Exception.Message $true; return }
     $tasks = Get-TasksText
     # data the cached preview cannot reuse: typed numbers, repo, place, tasks
-    $key = "$($c.grok_day)|$($c.grok_month)|$($c.github_repo)|$($c.weather_lat)|$($c.weather_lon)|$tasks"
+    $key = "$($c.grok_day)|$($c.grok_month)|$($c.github_repo)|$($c.weather_lat)|$($c.weather_lon)|$($c.world_clocks)|$($c.home_clock)|$tasks"
     if ($key -ne $script:dataKey) { $script:needFresh = $true; $script:dataKey = $key }
     New-Item -ItemType Directory -Force $previewDir | Out-Null
     if (Test-Path $settingsPath) { Copy-Item $settingsPath $draftSettings -Force } else { [IO.File]::WriteAllText($draftSettings, '', $Utf8) }
@@ -480,7 +749,7 @@ function Start-Preview {
         '-SettingsPath', "`"$draftSettings`"", '-OutDir', "`"$previewDir`"", '-TasksPath', "`"$draftTasks`"")
     if ($script:needFresh) { $a += '-Fresh'; $script:needFresh = $false }
     $script:pstart = (Get-Date).AddSeconds(-1)
-    $script:pproc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $a
+    $script:pproc = Start-LwHidden $a
     $ui.PreviewLabel.Text = 'Preview - updating...'
     $pollPreview.Start()
 }
@@ -536,7 +805,7 @@ $ui.SaveBtn.Add_Click({
     $ui.SaveBtn.IsEnabled = $false
     Set-Status 'Saved. Drawing your lock screen...'
     $script:started = (Get-Date).AddSeconds(-1)
-    $script:proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'update.ps1')`"")
+    $script:proc = Start-LwHidden @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'update.ps1')`"")
     $timer.Start()
 })
 $ui.FolderBtn.Add_Click({ Start-Process explorer.exe $Root })
@@ -571,9 +840,14 @@ if ($SelfTest) {
     $ui.GrokDay.Text = '33'
     $ui.GhRepo.Text = 'https://github.com/octo/hello.git'
     $ui.TasksBox.Text = "[x] One`r`nTwo"
+    # world clocks: add Seoul by typing part of the country, drop the first clock, pick a home city
+    $ui.ClockPick.Text = 'South Kor'; $ui.ClockAdd.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent)))
+    $ui.ClockList.SelectedIndex = 0; $ui.ClockRemove.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent)))
+    $ui.HomeCity.SelectedItem = 'Tokyo, Japan'
     # home screen: its own theme, list and spot; the lock screen keeps its own
     $ui.ScrHome.IsChecked = $true
-    $ui.ThemeBox.SelectedIndex = 0
+    $ui.ThemeBox.SelectedIndex = 1
+    $ui.LayoutWhole.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Button]::ClickEvent)))
     $rows['tasks'].cb.IsChecked = $false
     $rows['github'].combo.SelectedIndex = [array]::IndexOf($spotKeys, 'top-right')
     Save-All

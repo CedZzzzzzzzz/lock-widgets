@@ -57,7 +57,26 @@ window.STATE = {
  "tasks": {
   "open": 3,
   "next": "Review PR #142, 4 PM",
-  "completed_since_last": 1
+  "done": 2,
+  "completed_since_last": 1,
+  "source": "todoist",
+  "items": [
+   {
+    "title": "Reply to client email",
+    "p": 1,
+    "due": "OVERDUE"
+   },
+   {
+    "title": "Review PR #142",
+    "p": 2,
+    "due": "TODAY"
+   },
+   {
+    "title": "Book dentist",
+    "p": 4,
+    "due": "TODAY"
+   }
+  ]
  },
  "notifications": {
   "unread": 8,
@@ -90,7 +109,27 @@ window.STATE = {
   "art": null
  },
  "meeting": {
-  "label": "Standup in 12m"
+  "label": "14:30 · Design review",
+  "events": [
+   {
+    "tag": "NOW",
+    "time": "10:00",
+    "title": "Standup",
+    "left": "10M LEFT"
+   },
+   {
+    "tag": "",
+    "time": "14:30",
+    "title": "Design review",
+    "left": ""
+   },
+   {
+    "tag": "TMRW",
+    "time": "09:00",
+    "title": "Planning",
+    "left": ""
+   }
+  ]
  },
  "focus": {
   "remaining": "18:42",

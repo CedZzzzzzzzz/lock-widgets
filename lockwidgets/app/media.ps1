@@ -177,7 +177,7 @@ public static class LwAudio {
 
 # "(3) Song name - YouTube - Google Chrome" -> @{ title = 'Song name'; site = 'YouTube' }, else $null
 function ConvertFrom-YouTubeTitle([string]$t) {
-    if ($t -match '^(?:\(\d+\)\s*)?(.+?) - (YouTube Music|YouTube)(?: - | and \d+ more| ?$)') { return @{ title = $Matches[1].Trim(); site = $Matches[2] } }
+    if ($t -match '^(?:\(\d+\)\s*)?(.+?) - (YouTube Music|YouTube)(?: - |, | and \d+ more| ?$)') { return @{ title = $Matches[1].Trim(); site = $Matches[2] } }
     $null
 }
 
@@ -211,12 +211,47 @@ function Get-BrowserTitleMedia {
     Initialize-LwAudio
     $sounding = @([LwAudio]::SoundingPids())
     if (-not ($browsers | Where-Object { $sounding -contains [uint32]$_.Id })) { return $null }
-    foreach ($row in [LwAudio]::Titles([uint32[]]@($browsers | ForEach-Object { [uint32]$_.Id }), $false)) {
+    $rows = @([LwAudio]::Titles([uint32[]]@($browsers | ForEach-Object { [uint32]$_.Id }), $false))
+    foreach ($row in $rows) {
         $yt = ConvertFrom-YouTubeTitle (($row -split "`t", 2)[1])
         if ($yt) {
             return [ordered]@{ title = $yt.title; artist = $yt.site; album = $null; state = 'playing'; source = 'other'
                 position_s = $null; duration_s = $null; art_file = $null; session = $null; title_only = $true }
         }
     }
+    # The window title only shows the tab in front. A YouTube tab behind other tabs (or in another window) is
+    # found through the tab strip, read with UI Automation; Chrome and Edge name the playing tab "... - Audio playing".
+    $yt = Get-BrowserTabTitle @($rows | ForEach-Object { [long](($_ -split "`t", 2)[0]) })
+    if ($yt) {
+        return [ordered]@{ title = $yt.title; artist = $yt.site; album = $null; state = 'playing'; source = 'other'
+            position_s = $null; duration_s = $null; art_file = $null; session = $null; title_only = $true }
+    }
     $null
+}
+
+# Tab titles of the given browser windows -> the YouTube tab playing sound (else any YouTube tab), as ConvertFrom-YouTubeTitle
+# gives it. Reading the tab strip takes about 0.1 s, so the answer is kept for 5 seconds.
+$script:LwTabCache = @{ at = [DateTime]::MinValue; hit = $null }
+function Get-BrowserTabTitle([long[]]$handles) {
+    if (([DateTime]::Now - $script:LwTabCache.at).TotalSeconds -lt 5) { return $script:LwTabCache.hit }
+    $hit = $null
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $cond = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::TabItem)
+        $any = $null
+        foreach ($h in $handles) {
+            $ae = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
+            foreach ($t in $ae.FindAll([Windows.Automation.TreeScope]::Descendants, $cond)) {
+                $name = [string]$t.Current.Name
+                $yt = ConvertFrom-YouTubeTitle $name
+                if (-not $yt) { continue }
+                if ($name -match '(?i)audio playing|playing audio') { $hit = $yt; break }
+                if (-not $any) { $any = $yt }
+            }
+            if ($hit) { break }
+        }
+        if (-not $hit) { $hit = $any }
+    } catch { $hit = $null }
+    $script:LwTabCache = @{ at = [DateTime]::Now; hit = $hit }
+    $hit
 }

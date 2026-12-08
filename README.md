@@ -10,6 +10,12 @@
   Built only on what Windows already ships: PowerShell 5.1 and Microsoft Edge.
 </p>
 
+<p align="center">
+  <img src="lockwidgets/docs/screenshot-terminal.png" width="49%" alt="Terminal theme: status line, music, calendar, world clock board, AI usage meters, GitHub status and Todoist list">
+  <img src="lockwidgets/docs/screenshot-pills.png" width="49%" alt="Pills theme: capsule widgets for music, weather, world clocks, notifications, AI usage, tasks and GitHub">
+</p>
+<p align="center"><sub>Terminal and Pills themes, with sample data. The large clock is drawn here for the picture; on the lock screen Windows draws its own.</sub></p>
+
 ---
 
 ## Features
@@ -20,8 +26,9 @@
 - **Music.** Spotify and other media players via Windows' media sessions, with a fallback that reads Spotify and YouTube window titles. Play, pause, next and previous on the desktop.
 - **GitHub.** Review requests, notifications, contribution streak and CI status for one repo.
 - **Weather, system and battery.** Weather from Open-Meteo (no API key), plus CPU, memory and battery.
-- **Tasks.** A plain `tasks.txt` list.
-- **World clocks.** Any Windows time zones.
+- **Tasks.** From [Todoist](https://todoist.com) (today and overdue, synced with your phone), or a plain `tasks.txt` list.
+- **Next meeting.** From Google Calendar, or any calendar with an iCal address.
+- **World clocks.** Pick cities from a list. They show as a departures board on Terminal, or a compact pill on Pills.
 - **Pixel pet.** A small animated companion that reacts to your data, walks along the taskbar and sleeps at night.
 - **Two themes.** *Pills*: dark capsules placed in nine spots around the screen. *Terminal*: a monospace console look that dims the wallpaper.
 - **Settings window.** Pick the theme, widgets and spots for the lock screen and the home screen separately, with a live preview.
@@ -31,7 +38,7 @@
 
 - Windows 11 (Windows 10 may work but is untested)
 - Windows PowerShell 5.1 and Microsoft Edge, both built in
-- Optional: [Claude Code](https://claude.com/claude-code), the [Codex CLI](https://github.com/openai/codex), or the [GitHub CLI](https://cli.github.com) for automatic connections
+- Optional: [Claude Code](https://claude.com/claude-code), the [Codex CLI](https://github.com/openai/codex), or the [GitHub CLI](https://cli.github.com) for automatic connections; a Todoist or Google Calendar account
 
 Nothing else is installed. There is no Python, Node or .NET SDK at runtime.
 
@@ -85,7 +92,7 @@ Everything lives in `lockwidgets/settings.txt`. Each line is `name = value`, and
 | `grok_day`, `grok_month` | a % | Grok usage |
 | `github_repo` | `owner/name` | Repo for CI status |
 | `weather_lat`, `weather_lon` | numbers | Weather location |
-| `home_clock`, `world_clocks` | `Name\|Windows time zone\|CODE`, comma-separated | Terminal world clock |
+| `home_clock`, `world_clocks` | `Name\|Windows time zone\|CODE`, comma-separated | World clocks (the settings window picks them for you) |
 | `pet`, `pet_scale` | `nyx`, `byte`; `1`–`6` | Which pet, and its size |
 | `quiet_start`, `quiet_end` | `HH:mm` | Hours when the pet sleeps |
 | `desktop`, `desktop_pet` | `yes`, `no` | Live desktop widgets and pet |
@@ -93,7 +100,9 @@ Everything lives in `lockwidgets/settings.txt`. Each line is `name = value`, and
 | `clock_box` | `left,top,right,bottom` in % | Area kept clear for the Windows clock |
 | `set_method` | `winrt`, `csp` | How the lock screen is set (`csp` needs admin) |
 
-Tasks go in `tasks.txt`, one per line. Prefix a finished task with `[x]`.
+Without Todoist, tasks go in `tasks.txt`, one per line. Prefix a finished task with `[x]`.
+
+Connect Todoist and Google Calendar under **Connections** in the settings window. For Todoist, paste your API token (Todoist › Settings › Integrations › Developer). For Google Calendar, paste the *Secret address in iCal format* (Google Calendar › Settings › your calendar › Integrate calendar).
 
 ## How it works
 
@@ -142,6 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-desktop.ps1     
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-settings-ui.ps1 # settings window, scripted save
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-github.ps1      # token storage and GitHub collection
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-claude.ps1      # Claude Code status line hook
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-calendar.ps1    # calendar repeats, time zones, next event
 ```
 
 Screenshots are written to `output/`, which is git-ignored.
@@ -156,8 +166,9 @@ Contribution rules:
 
 ## Privacy and security
 
-- Everything runs locally. Network calls go only to the services you turn on: GitHub, Open-Meteo, BigDataCloud (only when you click *find my location*) and Google Fonts.
+- Everything runs locally. Network calls go only to the services you turn on: GitHub, Todoist, your calendar's address, Open-Meteo, BigDataCloud (only when you click *find my location*) and Google Fonts.
 - **The GitHub token** comes from the GitHub CLI at each refresh, or is saved encrypted with Windows DPAPI in `github.dat`, readable only by your Windows account. It is never logged or written to `state.json` or a picture.
+- **The Todoist token and the calendar's secret address** are saved the same way, encrypted in `todoist.dat` and `calendar.dat`. Only the next three events are kept on disk, never the whole calendar.
 - AI usage is read from local files (the Claude Code status line, the Codex CLI logs). No credentials are read.
 - `connect-claude.ps1` backs up Claude Code's `settings.json` before changing its status line, and `uninstall.bat` restores it.
 
@@ -171,4 +182,4 @@ If you put a token in `settings.txt` yourself, don't commit that file.
 
 ## License
 
-No license has been chosen yet. Until one is added, all rights are reserved.
+[MIT](LICENSE). The pet sprites and the logo are covered by the same license.

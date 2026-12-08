@@ -11,10 +11,41 @@ $script:SettingDefaults = [ordered]@{
     home_theme = ''; home_show = ''
 }
 
+# Starts Windows PowerShell with no console window at all. Start-Process -WindowStyle Hidden is not enough:
+# when Windows Terminal is the default console, it shows an empty terminal on the taskbar.
+function Start-LwHidden([string[]]$ArgumentList) {
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $psi.Arguments = $ArgumentList -join ' '
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    [Diagnostics.Process]::Start($psi)
+}
+
+# Secrets (Todoist token, calendar address): encrypted with Windows DPAPI, readable only by this Windows account
+function Protect-LwSecret([string]$path, [string]$text) {
+    $enc = ConvertFrom-SecureString (ConvertTo-SecureString $text -AsPlainText -Force)
+    [IO.File]::WriteAllText($path, $enc, (New-Object Text.UTF8Encoding $false))
+}
+function Unprotect-LwSecret([string]$path) {
+    $sec = ConvertTo-SecureString ([IO.File]::ReadAllText($path)).Trim()
+    $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
+}
+
 # Home screen (desktop widgets) spots when <widget>_home_place is blank: the right side, clear of desktop icons
 $script:HomePlaceDefaults = @{
     claude = 'middle-right'; codex = 'middle-right'; grok = 'middle-right'; music = 'top-right'; weather = 'top-right'
     notifications = 'top-right'; system = 'top-right'; battery = 'top-right'; tasks = 'bottom-right'; github = 'bottom-right'; streak = 'bottom-right'
+    meeting = 'bottom-right'; world = 'top-right'
+}
+# Home screen layouts the settings window offers; "whole screen" is the Home screen, Pills design (no desktop icons)
+$script:HomeLayouts = [ordered]@{
+    right = $script:HomePlaceDefaults
+    whole = @{
+        claude = 'below-clock'; codex = 'below-clock'; grok = 'below-clock'; music = 'top-left'; weather = 'top-left'
+        notifications = 'bottom-right'; system = 'top-right'; battery = 'top-right'; tasks = 'bottom-left'; github = 'bottom-right'; streak = 'bottom-left'
+        meeting = 'bottom-left'; world = 'top-right'
+    }
 }
 
 # The settings the home screen uses: a copy where home_theme, home_show and <widget>_home_place stand in for

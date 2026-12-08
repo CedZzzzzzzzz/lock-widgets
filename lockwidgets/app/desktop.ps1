@@ -59,6 +59,15 @@ public static class LwWin {
         RECT r; if (!GetWindowRect(f, out r)) return false;
         return r.L <= 0 && r.T <= 0 && r.R >= screenW && r.B >= screenH;
     }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string n);
+    // how much of the screen's bottom the taskbar covers now, as a share of the screen height:
+    // 0 while an auto-hide taskbar is tucked away, its height while it shows (or slides up)
+    public static double TaskbarShare(int screenH) {
+        IntPtr t = FindWindow("Shell_TrayWnd", null); if (t == IntPtr.Zero) return 0;
+        RECT r; if (!GetWindowRect(t, out r) || r.T <= 0 || r.T >= screenH) return 0;   // top-docked or fully off screen
+        int px = screenH - r.T; if (px < 8) return 0;   // the 2 px strip a hidden taskbar leaves
+        return (double)px / screenH;
+    }
 }
 '@
 
@@ -124,6 +133,8 @@ $ICON = @{
     pr    = @('M3.5 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0', 'M15.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0', 'M6 8.5v12M18 15.5V9a3 3 0 0 0-3-3h-4')
     rain  = @('M7 16a4 4 0 1 1 0.9-7.9A6 6 0 0 1 19 10a3.5 3.5 0 0 1-1 6.9', 'M9 19l-1 2M13 19l-1 2M17 19l-1 2')
     cloud = @('M7 18a4 4 0 1 1 0.9-7.9A6 6 0 0 1 19 12a3.5 3.5 0 0 1-1 6.9z')
+    globe = @('M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0', 'M3 12h18', 'M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18')
+    cal   = @('M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M8 3v4M16 3v4M3 10h18')
     sun   = @('M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0', 'M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4')
 }
 function SpotifyIcon([double]$size, [double]$opacity = 1) {
@@ -153,8 +164,14 @@ function Get-Picture([string]$path, [string]$key, [int]$width = 160) {
 function ArtTile($m, [double]$px, [double]$radius, [double]$opacity = 1) {
     $r = New-Object Windows.Shapes.Rectangle; $r.Width = $px; $r.Height = $px; $r.RadiusX = $radius; $r.RadiusY = $radius; $r.Opacity = $opacity
     $pic = Get-Picture $m.art_file "$($m.title)|$($m.artist)"
-    if ($pic) { $ib = New-Object Windows.Media.ImageBrush $pic; $ib.Stretch = 'UniformToFill'; $r.Fill = $ib } else { $r.Fill = (B '#2A2A33') }
-    $r.VerticalAlignment = 'Center'; $r
+    if ($pic) { $ib = New-Object Windows.Media.ImageBrush $pic; $ib.Stretch = 'UniformToFill'; $r.Fill = $ib; $r.VerticalAlignment = 'Center'; return $r }
+    # no cover (YouTube in a browser): a music note on the dark tile, not an empty square
+    $r.Fill = (B '#2A2A33')
+    $g = New-Object Windows.Controls.Grid; $g.Width = $px; $g.Height = $px; $g.VerticalAlignment = 'Center'; $g.Opacity = $opacity; $r.Opacity = 1
+    [void]$g.Children.Add($r)
+    $note = Glyph 'M10 3v10.55A4 4 0 1 0 12 17V7h5V3z' ($px * 0.55) '#A3A3AC'
+    $note.HorizontalAlignment = 'Center'; $note.VerticalAlignment = 'Center'; [void]$g.Children.Add($note)
+    $g
 }
 function MeterColor([double]$pct, [string]$normal) { if ($pct -ge 90) { $RED } elseif ($pct -ge 75) { $AMBER } else { $normal } }
 function MmSs([double]$s, [bool]$pad = $false) {
@@ -170,6 +187,8 @@ $script:state = $null      # last collect.ps1 result (GitHub, LLM, weather, task
 $script:media = $null      # polled every 5 s, with .at = when position_s was read
 $script:sys = @{}
 $script:live = @{}         # elements the 1-second tick updates
+$script:worldOpen = $false # world clock pill opened to every city (a click toggles it)
+$script:tasksOpen = $false # tasks pill opened to the tasks you can tick off
 # the Claude spark, from Simple Icons (CC0), drawn in place of the letter
 $CLAUDE_MARK = 'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z'
 $PROVIDERS = @{ claude = @('#D97757', '#FFFFFF', '#D97757', 'C'); codex = @('#0F8F66', '#FFFFFF', '#19C37D', '>_'); grok = @('#EDEDED', '#111111', '#9BA7FF', 'G') }
@@ -208,7 +227,7 @@ $script:collect = $null
 function Start-Collect {
     if ($SelfTest -or ($script:collect -and -not $script:collect.HasExited)) { return }
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'collect.ps1')`"", '-Root', "`"$Root`"", '-OutDir', "`"$dataDir`"", '-LogPath', "`"$logPath`"", '-ForHome')
-    $script:collect = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $a
+    $script:collect = Start-LwHidden $a
     $script:lastCollect = Get-Date
 }
 
@@ -218,7 +237,7 @@ function Get-World {
     $now = Get-Date
     $local = [TimeZoneInfo]::Local.GetUtcOffset($now).TotalHours
     $hc = ([string]$script:S.home_clock) -split '\|'
-    if ($hc[0].Trim()) { $code = ''; if ($hc.Count -gt 1) { $code = $hc[1].Trim() }; $rows += @{ city = $hc[0].Trim().ToUpper(); code = $code; time = $now.ToString('HH:mm', $Inv); diff = 'HOME'; home = $true } }
+    if ($hc[0].Trim()) { $code = ''; if ($hc.Count -gt 1) { $code = $hc[1].Trim() }; $rows += @{ city = $hc[0].Trim().ToUpper(); code = $code; time = $now.ToString('HH:mm', $Inv); diff = 'HOME'; home = $true; tz = [TimeZoneInfo]::Local } }
     foreach ($e in (([string]$script:S.world_clocks) -split ',')) {
         $f = $e -split '\|'
         if ($f.Count -lt 2 -or -not $f[0].Trim()) { continue }
@@ -226,7 +245,7 @@ function Get-World {
         $h = $tz.GetUtcOffset($now).TotalHours - $local
         $sign = '+'; if ($h -lt 0) { $sign = '-' }
         $code = ''; if ($f.Count -gt 2) { $code = $f[2].Trim() }
-        $rows += @{ city = $f[0].Trim().ToUpper(); code = $code; time = ([TimeZoneInfo]::ConvertTime($now, $tz)).ToString('HH:mm', $Inv); diff = $sign + [Math]::Abs($h).ToString('0.##', $Inv) + 'H'; home = $false }
+        $rows += @{ city = $f[0].Trim().ToUpper(); code = $code; time = ([TimeZoneInfo]::ConvertTime($now, $tz)).ToString('HH:mm', $Inv); diff = $sign + [Math]::Abs($h).ToString('0.##', $Inv) + 'H'; home = $false; tz = $tz }
     }
     $rows
 }
@@ -289,7 +308,56 @@ function New-MediaControls([string]$look, [double]$size = 16) {
     Row @((New-MediaButton (Glyph 'M6 6h2v12H6zM9.5 12l8.5 6V6z' $size $side) 'prev'), (New-MediaButton (Glyph $mid ($size + 2) $main) 'toggle'), (New-MediaButton (Glyph 'M16 6h2v12h-2zM6 18l8.5-6L6 6z' $size $side) 'next')) $gap
 }
 
-function New-MusicPills([string]$style) {
+# ---------- ticking off tasks (a click on a task in the widgets) ----------
+
+$todoistPath = Join-Path $Root 'todoist.dat'
+$script:doneKeys = @{}   # tasks ticked here: hidden until collect.ps1 catches up (3 minutes at most)
+$script:taskJobs = @()   # Todoist calls still running in the background
+function Get-TaskKey($x) { if ($x.id) { "id:$($x.id)" } else { "line:$($x.line)|$($x.title)" } }
+function Test-TaskDone($x) { $t = $script:doneKeys[(Get-TaskKey $x)]; [bool]($t -and ((Get-Date) - $t).TotalMinutes -lt 3) }
+function Test-TaskTickable($x) { [bool]($x -and ($x.id -or $null -ne $x.line)) }
+function Complete-Task($x) {
+    $script:doneKeys[(Get-TaskKey $x)] = Get-Date
+    try {
+        if ($x.id) {
+            # in the background, so the widgets never freeze waiting on the internet
+            $ps = [PowerShell]::Create()
+            [void]$ps.AddScript({ param($tok, $id)
+                [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+                Invoke-RestMethod -Method Post ('https://api.todoist.com/api/v1/tasks/' + [uri]::EscapeDataString($id) + '/close') -Headers @{ Authorization = "Bearer $tok" } -TimeoutSec 15 | Out-Null
+            }).AddArgument((Unprotect-LwSecret $todoistPath)).AddArgument([string]$x.id)
+            $script:taskJobs += @{ ps = $ps; h = $ps.BeginInvoke() }
+        } elseif ($null -ne $x.line) {
+            $lines = [IO.File]::ReadAllLines($tasksPath); $i = [int]$x.line
+            # only if that line still holds the task: the file may have been edited since
+            if ($i -lt $lines.Count -and ($lines[$i].Trim() -replace '^\[\s?\]\s*', '') -eq [string]$x.title) {
+                $lines[$i] = '[x] ' + [string]$x.title
+                [IO.File]::WriteAllText($tasksPath, (($lines -join "`r`n") + "`r`n"), $Utf8)   # the tasks.txt watcher then refreshes
+            }
+        }
+    } catch { Write-DeskLog "could not tick off a task: $($_.Exception.Message)" }
+    Build-All
+}
+function Update-TaskJobs {
+    foreach ($j in @($script:taskJobs)) {
+        if (-not $j.h.IsCompleted) { continue }
+        try { [void]$j.ps.EndInvoke($j.h); if ($j.ps.HadErrors) { Write-DeskLog "Todoist did not close a task: $($j.ps.Streams.Error[0].Exception.Message)" } }
+        catch { Write-DeskLog "Todoist did not close a task: $($_.Exception.Message)" }
+        $j.ps.Dispose()
+        $script:taskJobs = @($script:taskJobs | Where-Object { -not [object]::ReferenceEquals($_, $j) })
+        Start-Collect
+    }
+}
+function Add-TaskClick($el, $x) {
+    $el.Cursor = [Windows.Input.Cursors]::Hand; $el.Tag = $x; $el.ToolTip = 'Mark as done'
+    $el.Add_MouseLeftButtonUp({ $_.Handled = $true; Complete-Task $this.Tag })
+    $el
+}
+function New-TickBox([string]$color) {
+    $b = New-Object Windows.Controls.Border; $b.Width = 14; $b.Height = 14; $b.CornerRadius = 4; $b.BorderBrush = (B $color); $b.BorderThickness = 1.5; $b.VerticalAlignment = 'Center'; $b
+}
+
+function New-MusicPills([string]$style, [double]$titleMax = 220, [double]$artistMax = 140) {
     $m = $script:media; $paused = $m.state -eq 'paused'; $spotify = $m.source -eq 'spotify'
     $pos = Get-MusicPos
     $l = @{ pad = $false }
@@ -320,7 +388,7 @@ function New-MusicPills([string]$style) {
     }
     $icon = if ($spotify) { SpotifyIcon 20 $(if ($paused) { 0.5 } else { 1 }) } else { ArtTile $m 24 7 $(if ($paused) { 0.5 } else { 1 }) }
     $titleColor = '#F2F2F2'; if ($paused) { $titleColor = '#A3A3AC' }
-    $label = Row @((Clip (T $m.title 13 $titleColor) 220), $(if ($m.artist) { Clip (T $m.artist 13 '#A3A3AC' 'Normal') 140 })) 6
+    $label = Row @((Clip (T $m.title 13 $titleColor) $titleMax), $(if ($m.artist -and $artistMax -ge 30) { Clip (T $m.artist 13 '#A3A3AC' 'Normal') $artistMax })) 6
     $tail = $null
     if ($paused) { $tail = T 'Paused' 12 '#A3A3AC' 'Normal' }
     elseif ($null -ne $pos) {
@@ -373,7 +441,7 @@ function New-MusicTerminal([string]$style, [double]$maxw) {
 
 $SPOTS = 'top-left', 'top-middle', 'top-right', 'below-clock', 'middle-left', 'middle-right', 'bottom-left', 'bottom-middle', 'bottom-right'
 $PLACE_DEFAULTS = @{ music = 'top-left'; weather = 'top-left'; notifications = 'top-right'; system = 'top-right'; battery = 'top-right'
-    claude = 'below-clock'; codex = 'below-clock'; grok = 'below-clock'; tasks = 'bottom-left'; github = 'bottom-right'; streak = 'bottom-left' }
+    claude = 'below-clock'; codex = 'below-clock'; grok = 'below-clock'; tasks = 'bottom-left'; github = 'bottom-right'; streak = 'bottom-left'; meeting = 'bottom-left'; world = 'top-middle' }
 
 function New-Spot([string]$spot, [double]$clockBottom, [double]$SH) {
     $p = New-Object Windows.Controls.StackPanel
@@ -411,7 +479,7 @@ function Build-Pills($stage, $c, [double]$SH) {
 
     # top-middle sits above the clock: only the one-line pill fits there, unless the clock is turned off
     $cardFits = $place['music'] -ne 'top-middle' -or -not (Test-Shown $script:S 'clock')
-    if ($script:media) { Put 'music' (New-MusicPills $(if ((@('card', 'block') -contains [string]$script:S.music_style) -and $cardFits) { 'card' } else { 'pill' })) }
+    if ($script:media) { $mp = New-MusicPills $(if ((@('card', 'block') -contains [string]$script:S.music_style) -and $cardFits) { 'card' } else { 'pill' }); $mp.Tag = 'music'; Put 'music' $mp }
     if ($st -and $st.weather -and $null -ne $st.weather.temp_c) {
         $w = $st.weather; $lbl = [string]$w.label
         $ic = if ($lbl -match 'rain|drizzle|shower|storm|thunder') { Icon $ICON.rain '#8FD3FF' } elseif ($lbl -match 'clear|sun') { Icon $ICON.sun '#FFD27A' } else { Icon $ICON.cloud '#8FD3FF' }
@@ -463,7 +531,43 @@ function Build-Pills($stage, $c, [double]$SH) {
     if ($st -and $st.tasks -and $null -ne $st.tasks.open) {
         $items = @((Icon $ICON.task '#9BE7C4'), (T "$($st.tasks.open) left" 13 '#F2F2F2' 'SemiBold'))
         if ($st.tasks.next) { $items += (Clip (T "Next: $($st.tasks.next)" 13 '#A3A3AC' 'Normal') 420) }
-        Put 'tasks' (Pill $items)
+        $tp = Pill $items
+        # a click opens the tasks, each one a pill to tick off (and closes them again)
+        $todo = @(); if ($st.tasks.items) { $todo = @($st.tasks.items | Where-Object { (Test-TaskTickable $_) -and -not (Test-TaskDone $_) }) }
+        if ($todo.Count) {
+            $tp.Cursor = 'Hand'; $tp.ToolTip = $(if ($script:tasksOpen) { 'Hide the list' } else { 'Show tasks to tick off' })
+            $tp.Add_MouseLeftButtonUp({ $script:tasksOpen = -not $script:tasksOpen; Build-All })
+        }
+        if ($script:tasksOpen -and $todo.Count) {
+            $col = Col (@($tp) + @(foreach ($x in $todo) { Add-TaskClick (Pill @((New-TickBox '#9BE7C4'), (Clip (T ([string]$x.title) 13 '#F2F2F2' 'Normal') 420))) $x })) 6
+            Put 'tasks' $col
+            $ha = $col.HorizontalAlignment; if ($ha -eq 'Stretch') { $ha = 'Left' }
+            foreach ($ch in $col.Children) { $ch.HorizontalAlignment = $ha }
+        } else { Put 'tasks' $tp }
+    }
+    if ($st -and $st.meeting -and $st.meeting.label) { Put 'meeting' (Pill @((Icon $ICON.cal '#9BA7FF'), (Clip (T ([string]$st.meeting.label)) 420))) }
+    # world clocks: the other cities (the clock shows this PC's time), code then time; times tick in Update-Live
+    if (Test-Shown $script:S 'world') {
+        $away = @(Get-World | Where-Object { -not $_.home })
+        if ($away.Count) {
+            # two cities, then "+3": a click opens the full list (and closes it again)
+            $shown = $away; if (-not $script:worldOpen -and $away.Count -gt 2) { $shown = @($away[0], $away[1]) }
+            $items = @(Icon $ICON.globe '#9BA7FF'); $script:live.world = @()
+            foreach ($w in $shown) {
+                if ($items.Count -gt 1) { $items += (Box 1 14 '#29FFFFFF') }
+                $code = [string]$w.code; if (-not $code) { $code = ([string]$w.city).Substring(0, [Math]::Min(3, ([string]$w.city).Length)) }
+                $tt = T $w.time 13 '#F2F2F2' 'Medium' $MONO
+                $script:live.world += @{ tb = $tt; tz = $w.tz }
+                $items += (Row @((T $code 12 '#8A8A93' 'Medium' $MONO), $tt) 6)
+            }
+            if ($away.Count -gt $shown.Count) { $items += (T "+$($away.Count - $shown.Count)" 12 '#A3A3AC' 'Medium' $MONO) }
+            $wp = Pill $items
+            if ($away.Count -gt 2) {
+                $wp.Cursor = 'Hand'; $wp.ToolTip = $(if ($script:worldOpen) { 'Show fewer' } else { 'Show all cities' })
+                $wp.Add_MouseLeftButtonUp({ $script:worldOpen = -not $script:worldOpen; Build-All })
+            }
+            Put 'world' $wp
+        }
     }
     if ($st -and $st.streak -and $st.streak.days -gt 0) {
         $sq = Row @(@($st.streak.week) | ForEach-Object { $b = Box 8 8 '#39D353' 2; $b.Opacity = [Math]::Max(0.15, [Math]::Min(1, [double]$_)); $b }) 2
@@ -487,6 +591,34 @@ function Build-Pills($stage, $c, [double]$SH) {
             foreach ($p in $parts) { if ($i) { $items += (Box 1 14 '#29FFFFFF') }; $items += $p; $i++ }
             Put 'github' (Pill $items)
         }
+    }
+    # a middle row that would run into the corner pills: centred if it fits, else fitted into the gap between them
+    # (the song title shortened), else moved a line down (or up)
+    $inf = New-Object Windows.Size ([double]::PositiveInfinity), ([double]::PositiveInfinity)
+    foreach ($row in @(@('top-middle', 'top-left', 'top-right'), @('bottom-middle', 'bottom-left', 'bottom-right'))) {
+        $mid = $spots[$row[0]]; if (-not $mid) { continue }
+        $w2 = @(0.0, 0.0); $tall = 0.0   # corner widths, without their 28 px screen margin
+        for ($s = 1; $s -le 2; $s++) { $p = $spots[$row[$s]]; if ($p) { $p.Measure($inf); $w2[$s - 1] = $p.DesiredSize.Width - 28; $tall = [Math]::Max($tall, $p.DesiredSize.Height) } }
+        if ($w2[0] -le 0 -and $w2[1] -le 0) { continue }
+        $mid.Measure($inf); $need = $mid.DesiredSize.Width - 56
+        if ($need -le $SW - 2 * ([Math]::Max($w2[0], $w2[1]) + 28 + 16)) { continue }
+        $gap = $SW - $w2[0] - $w2[1] - 2 * 28 - 2 * 16
+        $top = $row[0] -eq 'top-middle'
+        if ($gap -ge 260) {
+            $i = -1; for ($j = 0; $j -lt $mid.Children.Count; $j++) { if ($mid.Children[$j].Tag -eq 'music') { $i = $j } }
+            if ($i -ge 0 -and $need -gt $gap) {   # shorten the song title (then the artist); a card becomes the one-line pill
+                $t = 220 - ($need - $gap); $a = 140
+                if ($t -lt 60) { $a = 140 + $t - 60; $t = 60 }
+                $new = New-MusicPills 'pill' $t $a; $new.Tag = 'music'; $new.Margin = $mid.Children[$i].Margin
+                $mid.Children.RemoveAt($i); $mid.Children.Insert($i, $new); $mid.Measure($inf); $need = $mid.DesiredSize.Width - 56
+            }
+            if ($need -le $gap) {
+                $l = 28; if ($w2[0] -gt 0) { $l = 28 + $w2[0] + 16 }; $r = 28; if ($w2[1] -gt 0) { $r = 28 + $w2[1] + 16 }
+                if ($top) { $mid.Margin = "$l,24,$r,0" } else { $mid.Margin = "$l,0,$r,28" }
+                continue
+            }
+        }
+        if ($top) { $mid.Margin = "28,$(24 + $tall + 12),28,0" } else { $mid.Margin = "28,0,28,$(28 + $tall + 12)" }
     }
     foreach ($p in $spots.Values) { [void]$stage.Children.Add($p) }
 
@@ -535,6 +667,31 @@ function New-DotText([string]$text, [double]$cell = 18, [string]$color = '#F2F2F
     $c.Width = $x - $cell; $c.Height = 7 * $cell
     $c
 }
+# Small Terminal list: a header row (left text, right element) then rows of cells @(@{ t; color; w (0 = fill); right }).
+function TermList([string]$head, $headRight, $rows, [double]$width) {
+    $g = New-Object Windows.Controls.Grid; $g.Width = $width
+    $cols = $rows[0]
+    foreach ($cell in $cols) { $cd = New-Object Windows.Controls.ColumnDefinition; if ($cell.w -gt 0) { $cd.Width = $cell.w } elseif ($cell.w -lt 0) { $cd.Width = 'Auto' }; $g.ColumnDefinitions.Add($cd) }
+    $g.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition))
+    $h = T $head 16 '#8A8A93' 'Normal' $TERM; [Windows.Controls.Grid]::SetColumnSpan($h, $cols.Count); [void]$g.Children.Add($h)
+    if ($headRight) { $headRight.HorizontalAlignment = 'Right'; [Windows.Controls.Grid]::SetColumnSpan($headRight, $cols.Count); [void]$g.Children.Add($headRight) }
+    $ri = 1
+    foreach ($r in $rows) {
+        $g.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition))
+        for ($k = 0; $k -lt $r.Count; $k++) {
+            $t = T ([string]$r[$k].t) 16 $r[$k].color 'Normal' $TERM; $t.TextTrimming = 'CharacterEllipsis'; $t.Margin = '0,2,10,2'
+            if ($r[$k].right) { $t.HorizontalAlignment = 'Right'; $t.Margin = '0,2,0,2' }
+            [Windows.Controls.Grid]::SetRow($t, $ri); [Windows.Controls.Grid]::SetColumn($t, $k); [void]$g.Children.Add($t)
+        }
+        if ($r[0].click) {   # on top of the row: almost clear, so it still catches the click
+            $hit = New-Object Windows.Controls.Border; $hit.Background = (B '#01FFFFFF')
+            [Windows.Controls.Grid]::SetRow($hit, $ri); [Windows.Controls.Grid]::SetColumnSpan($hit, $r.Count); [void]$g.Children.Add((Add-TaskClick $hit $r[0].click))
+        }
+        $ri++
+    }
+    $g
+}
+
 function Build-Terminal($stage, $c, [double]$SH) {
     $st = $script:state
     $maxw = [Math]::Max(200, $c.l - 80 - 24)
@@ -544,13 +701,24 @@ function Build-Terminal($stage, $c, [double]$SH) {
     if ($null -ne $sy.mem) { $bits += "MEM $($sy.mem)%" }
     if ($null -ne $sy.battery) { $bits += "BAT $($sy.battery)%" }
     if ($st -and $st.weather -and $null -ne $st.weather.temp_c) { $bits += "$([Math]::Round([double]$st.weather.temp_c))$DEG $($st.weather.label)" }
-    $top = @()
-    if ($bits.Count) { $top += (Clip (T ($bits -join '  ').ToUpper() 18 '#8A8A93' 'Normal' $TERM) $maxw) }
+    $top = @(); $status = @()
+    if ($bits.Count) { $status += (Clip (T ($bits -join '  ').ToUpper() 18 '#8A8A93' 'Normal' $TERM) $maxw) }
+    $evs = @(); if ($st -and $st.meeting -and $st.meeting.events) { $evs = @($st.meeting.events | Where-Object { $_ }) }
+    if (-not $evs.Count -and $st -and $st.meeting -and $st.meeting.label) { $status += (Clip (T ('NEXT  ' + [string]$st.meeting.label).ToUpper() 18 '#8A8A93' 'Normal' $TERM) $maxw) }
+    if ($status.Count) { $top += (Col $status 8) }
     if ($script:media) { $top += (New-MusicTerminal $(if (@('card', 'block') -contains [string]$script:S.music_style) { 'block' } else { 'line' }) $maxw) }
-    if ($top.Count) { $p = Col $top 28; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Top'; $p.Margin = '80,72,0,0'; [void]$stage.Children.Add($p) }
+    # $ cal: the next three events, NOW in amber with the minutes left
+    if ($evs.Count) {
+        $rows = @(foreach ($e in $evs) {
+            $col = '#8A8A93'; if ($e.tag -eq 'NOW') { $col = $AMBER } elseif (-not $e.tag) { $col = '#F2F2F2' }
+            , @(@{ t = $e.tag; color = $col; w = 54 }, @{ t = $e.time; color = $col; w = 60 }, @{ t = ([string]$e.title).ToUpper(); color = $col; w = 0 }, @{ t = $e.left; color = '#8A8A93'; w = -1; right = $true })
+        })
+        $top += (TermList '$ cal' $null $rows ([Math]::Min(560, $maxw)))
+    }
+    if ($top.Count) { $p = Col $top 28; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Top'; $p.Margin = '80,56,0,0'; [void]$stage.Children.Add($p) }
 
     # right column, top right (home screen; the lock screen picture has no clock): dot clock and date, LLM rows, world board
-    $cw = 780
+    $cw = 600
     $colItems = @()
     $llmItems = @()
     if ($st -and $st.llm) {
@@ -561,23 +729,24 @@ function Build-Terminal($stage, $c, [double]$SH) {
                 if (-not $m -or $null -eq $m.pct) { continue }
                 $col = MeterColor $m.pct '#F2F2F2'
                 $lbl = ([string]$m.label).ToUpper(); if ($lbl -eq 'WK') { $lbl = '7D' }
-                $ms += (Col @((T "$lbl $($m.pct)%" 24 $col 'Normal' $TERM), (Track 118 2 $m.pct $col '#38FFFFFF' 0).el) 5)
+                $ms += (Col @((T "$lbl $($m.pct)%" 22 $col 'Normal' $TERM), (Track 110 2 $m.pct $col '#38FFFFFF' 0).el) 5)
             }
-            if ($ms.Count) { $r = Row (@((T ([string]$p.name).ToUpper() 24 '#F2F2F2' 'Normal' $TERM)) + $ms) 28; $r.HorizontalAlignment = 'Right'; $llmItems += $r }
+            if ($ms.Count) { $r = Row (@((T ([string]$p.name).ToUpper() 22 '#F2F2F2' 'Normal' $TERM)) + $ms) 28; $r.HorizontalAlignment = 'Right'; $llmItems += $r }
         }
     }
     if (Test-Shown $script:S 'world') {
         $world = @(Get-World)
         if ($world.Count) {
-            $g = New-Object Windows.Controls.Grid; $g.Width = $cw; $g.Margin = '0,26,0,0'
-            foreach ($w in 300, 130, 140) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
-            $g.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition))
+            $g = New-Object Windows.Controls.Grid; $g.Width = $cw; $g.Margin = '0,14,0,0'
+            $g.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition))   # city fills, then code, time, diff
+            foreach ($w in 100, 110, 80) { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w; $g.ColumnDefinitions.Add($cd) }
             $rowsData = @(, @('DESTINATION', 'CODE', 'TIME', 'DIFF', '#8A8A93')) + @($world | ForEach-Object { $col = '#F2F2F2'; if ($_.home) { $col = $AMBER }; , @($_.city, $_.code, $_.time, $_.diff, $col) })
             $ri = 0
             foreach ($rd in $rowsData) {
                 $g.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition))
                 for ($k = 0; $k -lt 4; $k++) {
-                    $t = T ([string]$rd[$k]) 22 $rd[4] 'Normal' $TERM; if ($k -eq 3) { $t.HorizontalAlignment = 'Right' }
+                    $t = T ([string]$rd[$k]) 20 $rd[4] 'Normal' $TERM; if ($k -eq 3) { $t.HorizontalAlignment = 'Right' }
+                    if ($k -eq 2 -and $ri -gt 0) { $script:live.world = @($script:live.world) + @(@{ tb = $t; tz = $world[$ri - 1].tz }) }
                     $t.Margin = '0,2,0,2'; if ($ri -eq 0) { $t.Margin = '0,2,0,10' }
                     [Windows.Controls.Grid]::SetRow($t, $ri); [Windows.Controls.Grid]::SetColumn($t, $k); [void]$g.Children.Add($t)
                 }
@@ -591,12 +760,12 @@ function Build-Terminal($stage, $c, [double]$SH) {
     $clockItems = @()
     if (Test-Shown $script:S 'clock') {
         $dots = New-Object Windows.Controls.Border; $dots.HorizontalAlignment = 'Right'
-        $date = T '' 30 '#F2F2F2' 'Normal' $TERM; $date.HorizontalAlignment = 'Right'; $date.Margin = '0,10,0,14'
+        $date = T '' 26 '#F2F2F2' 'Normal' $TERM; $date.HorizontalAlignment = 'Right'; $date.Margin = '0,6,0,8'
         $clockItems = @($dots, $date)
         $script:live.clock = @{ time = $null; date = $date; dots = $dots; last = '' }
     }
     $colItems = @($clockItems) + @($llmItems) + @($colItems)
-    if ($colItems.Count) { $p = Col $colItems 18; $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Top'; $p.Margin = '0,64,80,0'; $p.Width = $cw; [void]$stage.Children.Add($p) }
+    if ($colItems.Count) { $p = Col $colItems 18; $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Top'; $p.Margin = '0,56,80,0'; $p.Width = $cw; [void]$stage.Children.Add($p) }
 
     # bottom left: gh status and streak
     $gh = @()
@@ -619,22 +788,55 @@ function Build-Terminal($stage, $c, [double]$SH) {
         $s = Row @((T 'STREAK' 20 '#39D353' 'Normal' $TERM), (Box $w 12 '#39D353'), (T "$($st.streak.days)D" 20 '#39D353' 'Normal' $TERM)) 14
         $s.Margin = '0,10,0,0'; $gh += $s
     }
-    if ($gh.Count) { $p = Col $gh 2; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Bottom'; $p.Margin = '80,0,0,80'; [void]$stage.Children.Add($p) }
+    if ($gh.Count) { $p = Col $gh 2; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Bottom'; $p.Margin = '80,0,0,64'; [void]$stage.Children.Add($p) }
+
+    # bottom right: $ todoist (or $ tasks for tasks.txt), the top three with priority and due day
+    if ((Test-Shown $script:S 'tasks') -and $st -and $st.tasks -and $null -ne $st.tasks.open) {
+        $tk = $st.tasks
+        $items = @(); if ($tk.items) { $items = @($tk.items | Where-Object { $_ -and -not (Test-TaskDone $_) }) } elseif ($tk.next) { $items = @(@{ title = $tk.next }) }
+        $pcol = @{ 1 = $RED; 2 = $AMBER; 3 = '#9BA7FF'; 4 = '#8A8A93' }
+        $rows = @(foreach ($x in $items) {
+            $r = @()
+            # [ ] = click the row to tick it off
+            if (Test-TaskTickable $x) { $r += @{ t = '[ ]'; color = '#8A8A93'; w = 40; click = $x } }
+            if ($null -ne $x.p) { $r += @{ t = "P$($x.p)"; color = $pcol[[int]$x.p]; w = 40 } }
+            $r += @{ t = ([string]$x.title).ToUpper(); color = '#F2F2F2'; w = 0 }
+            $dc = '#8A8A93'; if ($x.due -eq 'OVERDUE') { $dc = $RED }
+            $r += @{ t = $x.due; color = $dc; w = 90; right = $true }
+            , $r
+        })
+        $head = @((T "$($tk.open) LEFT" 16 '#F2F2F2' 'Normal' $TERM))
+        if ($null -ne $tk.done) { $head += (T "$($tk.done) DONE" 16 '#39D353' 'Normal' $TERM) }
+        $name = '$ tasks'; if ($tk.source -eq 'todoist') { $name = '$ todoist' }
+        if ($rows.Count) { $p = TermList $name (Row $head 14) $rows 500 }
+        else { $p = Row (@((T $name 16 '#8A8A93' 'Normal' $TERM)) + $head) 14 }
+        $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Bottom'; $p.Margin = '0,0,80,64'; [void]$stage.Children.Add($p)
+    }
 
 }
 
 # ---------- widgets window ----------
 
-$wa = [Windows.SystemParameters]::WorkArea
+# The window covers the whole screen; the stage stops where the taskbar starts, and follows it when an
+# auto-hide taskbar slides up or away (Update-Taskbar), so bottom widgets and the pet sit just above it.
+$scrW = [Windows.SystemParameters]::PrimaryScreenWidth; $scrH = [Windows.SystemParameters]::PrimaryScreenHeight
+$pxH = [Windows.Forms.Screen]::PrimaryScreen.Bounds.Height
+$script:floor = $scrH * (1 - [LwWin]::TaskbarShare($pxH))   # DIP y where the taskbar starts (screen bottom when hidden)
 $SW = 1920.0
-$SH = [Math]::Round($SW * $wa.Height / $wa.Width)
+$SH = [Math]::Round($SW * $script:floor / $scrW)
 $win = New-Object Windows.Window
 $win.WindowStyle = 'None'; $win.AllowsTransparency = $true; $win.Background = [Windows.Media.Brushes]::Transparent
 $win.ShowInTaskbar = $false; $win.ResizeMode = 'NoResize'; $win.ShowActivated = $false; $win.Title = 'Lock Widgets desktop'
-$win.Left = $wa.Left; $win.Top = $wa.Top; $win.Width = $wa.Width; $win.Height = $wa.Height
+$win.Left = 0; $win.Top = 0; $win.Width = $scrW; $win.Height = $scrH
 $stage = New-Object Windows.Controls.Grid
-$stage.Width = $SW; $stage.Height = $SH
-$stage.LayoutTransform = New-Object Windows.Media.ScaleTransform ($wa.Width / $SW), ($wa.Width / $SW)
+$stage.Width = $SW; $stage.Height = $SH; $stage.VerticalAlignment = 'Top'
+$stage.LayoutTransform = New-Object Windows.Media.ScaleTransform ($scrW / $SW), ($scrW / $SW)
+function Update-Taskbar {
+    $f = $scrH * (1 - [LwWin]::TaskbarShare($pxH))
+    if ([Math]::Abs($f - $script:floor) -lt 1) { return }
+    $script:floor = $f
+    $script:SH = [Math]::Round($SW * $f / $scrW); $stage.Height = $script:SH   # bottom-anchored widgets move with it
+}
 $win.Content = $stage
 
 function Build-All {
@@ -662,6 +864,7 @@ function Update-Live {
         if ($cl.dots) { $t = $now.ToString('HH:mm', $Inv); if ($t -ne $cl.last) { $cl.dots.Child = (New-DotText $t); $cl.last = $t } }
         if ($cl.dots) { $cl.date.Text = $now.ToString('ddd dd MMM', $Inv).ToUpper() } else { $cl.date.Text = $now.ToString('dddd, MMMM d', $Inv) }
     }
+    foreach ($w in @($script:live.world)) { if ($w -and $w.tb -and $w.tz) { $w.tb.Text = ([TimeZoneInfo]::ConvertTime($now, $w.tz)).ToString('HH:mm', $Inv) } }
     Update-MusicLive
 }
 
@@ -711,7 +914,7 @@ function Initialize-Pet {
     $script:pet = @{
         win = $pw; img = $img; frames = $frames; native = [string]$cfg.facing; name = [string]$cfg.name; scale = $scale; W = $W; H = $H
         mark = $mark; markT = $markT; bubble = $bubble; bubbleT = $bubbleT
-        state = 'idle'; frame = 0; acc = 0.0; until = (Get-Date).AddSeconds(4); x = $wa.Left + $wa.Width * 0.7; target = $null; facing = 'left'
+        state = 'idle'; frame = 0; acc = 0.0; until = (Get-Date).AddSeconds(4); x = $scrW * 0.7; target = $null; facing = 'left'
         alerted = @{}; lastDone = $null; speechUntil = [DateTime]::MinValue
     }
     $pw.Add_SourceInitialized({ [LwWin]::ClickThrough((New-Object Windows.Interop.WindowInteropHelper $script:pet.win).Handle) })
@@ -762,7 +965,7 @@ function Select-PetBehavior {
     $r = Get-Random -Maximum 100
     if ($r -lt 20) { Set-PetState 'idle' (Get-Random -Minimum 3 -Maximum 7) }
     elseif ($r -lt 45) {
-        $lo = $wa.Left + 80; $hi = $wa.Right - 80
+        $lo = 80; $hi = $scrW - 80
         $dist = Get-Random -Minimum 120 -Maximum 450
         if ((Get-Random -Maximum 2) -eq 0) { $dist = -$dist }
         $tx = $p.x + $dist
@@ -798,7 +1001,7 @@ function Step-Pet {
     }
     $flip = 1; if ($p.facing -ne $p.native) { $flip = -1 }
     $p.img.RenderTransform.ScaleX = $flip
-    $p.win.Left = $p.x - $p.W / 2; $p.win.Top = $wa.Bottom - $p.H
+    $p.win.Left = $p.x - $p.W / 2; $p.win.Top = $script:floor - $p.H
     if ($p.bubble.Visibility -eq 'Visible' -and $now -gt $p.speechUntil) { $p.bubble.Visibility = 'Collapsed' }
     if ($now -ge $p.until) { Select-PetBehavior }
 }
@@ -812,7 +1015,7 @@ function New-TrayIcon {
     $tray.Icon = $ico; $tray.Text = 'Lock Widgets'; $tray.Visible = $true
     $menu = New-Object Windows.Forms.ContextMenuStrip
     $miSettings = $menu.Items.Add('Settings...')
-    $miSettings.Add_Click({ Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'settings-ui.ps1')`"") })
+    $miSettings.Add_Click({ [void](Start-LwHidden @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'settings-ui.ps1')`"")) })
     $script:miWidgets = $menu.Items.Add('Hide widgets')
     $script:miWidgets.Add_Click({ if ($win.Visibility -eq 'Visible') { $win.Hide(); $script:miWidgets.Text = 'Show widgets' } else { $win.Show(); [LwWin]::ToBottom((New-Object Windows.Interop.WindowInteropHelper $win).Handle); $script:miWidgets.Text = 'Hide widgets' } })
     $script:miPet = $menu.Items.Add('Hide pet')
@@ -823,7 +1026,7 @@ function New-TrayIcon {
     $miQuit = $menu.Items.Add('Quit')
     $miQuit.Add_Click({ Stop-App })
     $tray.ContextMenuStrip = $menu
-    $tray.Add_DoubleClick({ Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'settings-ui.ps1')`"") })
+    $tray.Add_DoubleClick({ [void](Start-LwHidden @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'settings-ui.ps1')`"")) })
     $tray
 }
 function Stop-App {
@@ -893,6 +1096,7 @@ $every1.Add_Tick({
         Update-Media
         $after = ''; if ($script:media) { $after = "$($script:media.title)|$($script:media.artist)|$($script:media.state)|$($script:media.source)" }
         if ($after -ne $before) { Build-All } else { Update-Live }
+        Update-TaskJobs
         # the pet steps aside while a full-screen app (video, game) has the screen
         if ($script:pet -and -not $script:petHidden -and (Get-SettingBool $script:S.desktop_pet $true)) {
             if ([LwWin]::FullScreenApp($screenW, $screenH)) { if ($script:pet.win.IsVisible) { $script:pet.win.Hide() } } elseif (-not $script:pet.win.IsVisible) { $script:pet.win.Show() }
@@ -925,6 +1129,9 @@ $petTimer = New-Object Windows.Threading.DispatcherTimer; $petTimer.Interval = [
 $script:errSeen = @{}
 function Write-OnceLog([string]$where, $err) { $k = "$where|$($err.Exception.Message)"; if (-not $script:errSeen[$k]) { $script:errSeen[$k] = $true; Write-DeskLog "$where failed: $($err.Exception.Message) (line $($err.InvocationInfo.ScriptLineNumber))" } }
 $petTimer.Add_Tick({ try { Step-Pet } catch { Write-OnceLog 'pet' $_ } })
-$every1.Start(); $every5.Start(); if ($script:pet) { $petTimer.Start() }
+# the taskbar, ten times a second: an auto-hide taskbar slides in about a fifth of a second
+$barTimer = New-Object Windows.Threading.DispatcherTimer; $barTimer.Interval = [TimeSpan]::FromMilliseconds(100)
+$barTimer.Add_Tick({ try { Update-Taskbar } catch { Write-OnceLog 'taskbar' $_ } })
+$every1.Start(); $every5.Start(); $barTimer.Start(); if ($script:pet) { $petTimer.Start() }
 Write-DeskLog 'started'
 [void]$app.Run()

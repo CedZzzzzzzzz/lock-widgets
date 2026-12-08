@@ -19,6 +19,7 @@ try {
 
     Copy-Item (Join-Path $root 'settings.txt'), (Join-Path $root 'tasks.txt') $tmp
     $shot = Join-Path $root 'output\settings-ui.png'
+    New-Item -ItemType Directory -Force (Split-Path $shot) | Out-Null
     $p = Start-Process powershell.exe -Wait -PassThru -NoNewWindow -ArgumentList @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'app\settings-ui.ps1')`"", '-Root', "`"$tmp`"", '-SelfTest', '-Shot', "`"$shot`"")
     Check 'window builds and saves without errors' ($p.ExitCode -eq 0)
     Check 'window picture saved' ((Test-Path $shot) -and (Get-Item $shot).Length -gt 20KB)
@@ -32,10 +33,15 @@ try {
     Check 'home place saved apart' ($S.github_home_place -eq 'top-right' -and $S.github_place -eq 'middle-right')
     Check 'home list saved apart' (-not (Test-Shown @{ show = $S.home_show } 'tasks') -and (Test-Shown $S 'tasks'))
     $HS = Get-HomeSettings $S
-    Check 'home settings used by the desktop' ($HS.theme -eq 'pills' -and $HS.github_place -eq 'top-right' -and $HS.claude_place -eq 'middle-right')
+    Check 'home settings used by the desktop' ($HS.theme -eq 'pills' -and $HS.github_place -eq 'top-right' -and $HS.claude_place -eq 'below-clock')
+    Check 'whole screen layout fills the home places' ($S.notifications_home_place -eq 'bottom-right' -and $S.world_home_place -eq 'top-right' -and $S.claude_place -eq 'below-clock')
     Check 'grok % saved' ($S.grok_day -eq '33')
     Check 'repo link cleaned to owner/name' ($S.github_repo -eq 'octo/hello')
     Check 'notes kept in settings.txt' ([IO.File]::ReadAllText((Join-Path $tmp 'settings.txt')) -match 'pills or terminal')
+    $wc = @(([string]$S.world_clocks) -split ',\s*')
+    Check 'world clock added from the list' ($wc[-1] -eq 'Seoul|Korea Standard Time|ICN')
+    Check 'world clock removed' ($wc -notcontains 'London|GMT Standard Time|LHR' -and $wc.Count -eq 5)
+    Check 'home city saved as name|code' ($S.home_clock -eq 'Tokyo|HND')
     Check 'tasks saved' ([IO.File]::ReadAllText((Join-Path $tmp 'tasks.txt')) -eq "[x] One`r`nTwo`r`n")
 }
 finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
