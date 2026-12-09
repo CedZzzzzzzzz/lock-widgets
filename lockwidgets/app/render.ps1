@@ -18,11 +18,14 @@ $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$en
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $edge) { throw 'Microsoft Edge was not found. Lock Widgets needs Edge to draw the lock screen.' }
 
-# The page is laid out 1920 logical px wide; the device scale factor brings it to the real pixel width.
+# The page is laid out 1920 logical px wide (less with screen.zoom: widget_size); the device scale factor brings it
+# to the real pixel width.
 $w = 1920; $h = 1080
 if ($state.screen -and $state.screen.w -gt 0 -and $state.screen.h -gt 0) { $w = [int]$state.screen.w; $h = [int]$state.screen.h }
-$dsf = $w / 1920.0
-$lw = 1920; $lh = [int][Math]::Round($h / $dsf)
+$zoom = 1.0; if ($state.screen -and $state.screen.zoom -gt 0) { $zoom = [double]$state.screen.zoom }
+$lw = [int][Math]::Round(1920 / $zoom)
+$dsf = $w / [double]$lw
+$lh = [int][Math]::Round($h / $dsf)
 $dsfText = $dsf.ToString('0.######', [Globalization.CultureInfo]::InvariantCulture)
 
 $page = ([Uri](Join-Path $Root 'app\template\render.html')).AbsoluteUri + '?state=' + ([Uri]$stateJs).AbsoluteUri

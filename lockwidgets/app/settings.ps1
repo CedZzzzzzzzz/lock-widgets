@@ -4,7 +4,7 @@
 $script:SettingDefaults = [ordered]@{
     show = 'all'; theme = 'pills'; refresh_minutes = '10'; wallpaper = 'wallpaper.jpg'; screen = 'auto'; scale = 'auto'
     clock_box = '38,9,62,29'; draw_clock = 'no'; set_method = 'winrt'
-    pet = 'nyx'; pet_scale = '3'; quiet_start = '00:30'; quiet_end = '07:00'; show_speech = 'yes'; notif_threshold = '5'; music_style = 'pill'; desktop = 'yes'; desktop_pet = 'yes'; lock_live = 'off'
+    pet = 'nyx'; pet_scale = '3'; quiet_start = '00:30'; quiet_end = '07:00'; show_speech = 'yes'; notif_threshold = '5'; music_style = 'pill'; desktop = 'yes'; desktop_pet = 'yes'; lock_live = 'off'; widget_size = 'auto'
     claude_session = 'auto'; claude_weekly = 'auto'; codex_session = 'auto'; codex_weekly = 'auto'; grok_day = ''; grok_month = ''
     github_token = ''; github_user = ''; github_repo = ''; extra_notifications = '0'
     # apps whose notifications count (names as Windows shows them), or all

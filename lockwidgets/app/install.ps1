@@ -52,6 +52,7 @@ try {
     $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$dest\app\run-hidden.vbs`"" -WorkingDirectory $dest
     $every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $minutes)
     $logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $logon.Delay = 'PT2M'   # after the sign-in rush; the picture from the last session shows meanwhile
     $cls = Get-CimClass -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ClassName 'MSFT_TaskSessionStateChangeTrigger'
     $onLock = New-CimInstance -CimClass $cls -ClientOnly
     $onLock.StateChange = 7   # workstation lock

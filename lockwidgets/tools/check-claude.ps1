@@ -39,7 +39,8 @@ $env:CLAUDE_CONFIG_DIR = "$work\claude"
 [IO.File]::WriteAllText("$work\claude\settings.json", '{"model":"opus","statusLine":{"type":"command","command":"echo old-status"}}')
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$fake\app\connect-claude.ps1" | Out-Null
 $cs = Get-Content "$work\claude\settings.json" -Raw | ConvertFrom-Json
-Test-That 'connect: statusLine points at the tap' ($cs.statusLine.command -like "*$fake\app\claude-statusline.ps1*") $cs.statusLine.command
+# by the work folder's unique name: $env:TEMP may be spelled short (RUNNER~1) here and long in the command
+Test-That 'connect: statusLine points at the tap' ($cs.statusLine.command -like "*$(Split-Path -Leaf $work)\LockWidgets\app\claude-statusline.ps1*") $cs.statusLine.command
 Test-That 'connect: other settings kept, backup written' ($cs.model -eq 'opus' -and (Test-Path "$work\claude\settings.json.lockwidgets-backup")) ''
 $out = ($snap | & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tap | Out-String).Trim()
 Test-That 'tap: previous status line still shows' ($out -eq 'old-status') $out

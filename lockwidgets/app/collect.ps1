@@ -79,6 +79,12 @@ $screen = Get-Source 'screen' {
     [ordered]@{ w = $w; h = $h; scale = [Math]::Round($scale, 3) }
 }
 if (-not $screen) { $screen = [ordered]@{ w = 1920; h = 1080; scale = 1.0 } }
+# widget_size = auto, 100, 115 or 130 (%): the lock screen is laid out on a smaller page, then scaled up to the screen.
+# auto follows Windows' display scaling (like Windows' own lock screen clock), 100% to 150%.
+$zoom = (Get-SettingNumber $S.widget_size 0) / 100.0
+if ($zoom -le 0) { $zoom = [Math]::Round([double]$screen.scale, 2) }
+if ($zoom -lt 1) { $zoom = 1.0 } elseif ($zoom -gt 1.5) { $zoom = 1.5 }
+$screen.zoom = $zoom
 
 $clockBox = @(38, 9, 62, 29)
 $cb = @(([string]$S.clock_box) -split ',' | ForEach-Object { Get-SettingNumber $_ -1 })

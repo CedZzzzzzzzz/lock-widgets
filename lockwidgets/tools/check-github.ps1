@@ -27,7 +27,7 @@ try {
     Check 'bad token refused and nothing saved' (-not (Test-Path $dat))
 
     $token = $null
-    if (Get-Command gh -ErrorAction SilentlyContinue) { $token = (& gh auth token 2>$null | Out-String).Trim() }
+    if (Get-Command gh -ErrorAction SilentlyContinue) { try { $token = (& gh auth token 2>$null | Out-String).Trim() } catch { } }   # gh installed but not signed in (CI)
     if (-not $token) { Write-Host 'skip network checks: gh is not signed in' }
     else {
         & powershell.exe @ps (Join-Path $root 'app\connect-github.ps1') -Root $tmp -NoGh -Token $token | Out-Null

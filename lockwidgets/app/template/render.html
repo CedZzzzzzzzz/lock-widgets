@@ -94,13 +94,14 @@ function clockBox(st) {
   return { l: b[0] * W / 100, t: b[1] * H / 100, r: b[2] * W / 100, b: b[3] * H / 100 };
 }
 
-// Logical screen size: 1920 wide, height from the real screen's ratio. Fixed px, not the viewport:
+// Logical screen size: 1920 wide (less with screen.zoom, so everything draws bigger), height from the real screen's ratio. Fixed px, not the viewport:
 // headless Edge runs scripts in a smaller viewport and only resizes for the screenshot.
 var SW = 1920, SH = 1080;
 
 function render(st) {
   var root = document.getElementById('screen');
   var scr = st.screen || {};
+  SW = Math.round(1920 / (scr.zoom > 0 ? scr.zoom : 1)); SH = Math.round(SW * 1080 / 1920);
   if (scr.w > 0 && scr.h > 0) SH = Math.round(SW * scr.h / scr.w);
   root.style.width = SW + 'px';
   root.style.height = SH + 'px';

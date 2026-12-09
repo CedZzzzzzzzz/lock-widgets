@@ -47,7 +47,8 @@ function Get-LayoutProblems([string]$dir) {
     return @(([Net.WebUtility]::HtmlDecode($m.Groups[1].Value) | ConvertFrom-Json).problems)
 }
 
-$calm = "claude_session = 40`nclaude_weekly = 30`ncodex_session = 20`ncodex_weekly = 30`ngrok_day = 10`ngrok_month = 10`nweather_lat =`n"
+# notif_threshold: this PC's real unread notifications must not pick the pet's state (5+ unread = always sit)
+$calm = "claude_session = 40`nclaude_weekly = 30`ncodex_session = 20`ncodex_weekly = 30`ngrok_day = 10`ngrok_month = 10`nweather_lat =`nnotif_threshold = 100000`n"
 
 # 1. Ten runs in a row, each theme
 foreach ($theme in 'pills', 'terminal') {

@@ -9,6 +9,23 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # wallpaper.jpg is the owner's own photo and not in git; the checks need a busy picture
+      # (a plain one compresses under their 50 KB "did it really draw" limit)
+      - name: Test wallpaper
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object Drawing.Bitmap 1920, 1080
+          $rnd = New-Object Random 7
+          $g = [Drawing.Graphics]::FromImage($bmp)
+          for ($i = 0; $i -lt 4000; $i++) {
+            $b = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($rnd.Next(256), $rnd.Next(256), $rnd.Next(256)))
+            $g.FillEllipse($b, $rnd.Next(1920), $rnd.Next(1080), $rnd.Next(8, 90), $rnd.Next(8, 90)); $b.Dispose()
+          }
+          $g.Dispose()
+          New-Item -ItemType Directory -Force lockwidgets\assets | Out-Null   # the template's sample data uses assets\wallpaper.jpg
+          foreach ($p in 'lockwidgets\wallpaper.jpg', 'lockwidgets\assets\wallpaper.jpg') { $bmp.Save("$PWD\$p", [Drawing.Imaging.ImageFormat]::Jpeg) }
+          $bmp.Dispose()
       - name: Run checks
         shell: powershell
         run: |

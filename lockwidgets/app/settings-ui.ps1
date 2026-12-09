@@ -63,7 +63,7 @@ $xaml = @'
           <TextBlock Style="{StaticResource H}" Text="Look"/>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
             <TextBlock Text="Theme" VerticalAlignment="Center"/>
             <ComboBox x:Name="ThemeBox" Grid.Column="1" Margin="0,0,0,8"><ComboBoxItem Content="Pills (dark capsules)"/><ComboBoxItem Content="Terminal (dark screen, mono text)"/></ComboBox>
             <TextBlock x:Name="LayoutLabel" Grid.Row="1" Text="Layout" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -73,6 +73,8 @@ $xaml = @'
             </StackPanel>
             <TextBlock Grid.Row="2" Text="Music widget" VerticalAlignment="Center"/>
             <ComboBox x:Name="MusicBox" Grid.Row="2" Grid.Column="1"><ComboBoxItem Content="Compact (one line)"/><ComboBoxItem Content="Large (cover, progress bar)"/></ComboBox>
+            <TextBlock Grid.Row="4" Text="Widget size" VerticalAlignment="Center" Margin="0,8,0,0"/>
+            <ComboBox x:Name="SizeBox" Grid.Row="4" Grid.Column="1" Margin="0,8,0,0" ToolTip="Lock screen widgets and text, for smaller or high-resolution screens"><ComboBoxItem Content="Auto (follows Windows display scaling)"/><ComboBoxItem Content="Normal"/><ComboBoxItem Content="Bigger (+15%)"/><ComboBoxItem Content="Biggest (+30%)"/></ComboBox>
             <TextBlock Grid.Row="3" Text="Live lock screen" VerticalAlignment="Center" Margin="0,8,0,0"/>
             <ComboBox x:Name="LockLiveBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" ToolTip="While the PC is locked and the screen is on, the lock screen is redrawn this often. Needs the desktop widgets app running."><ComboBoxItem Content="Off (every few minutes)"/><ComboBoxItem Content="Every 3 seconds"/><ComboBoxItem Content="Every 5 seconds"/><ComboBoxItem Content="Every 7 seconds"/></ComboBox>
           </Grid>
@@ -260,7 +262,7 @@ $xaml = @'
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join-Path $PSScriptRoot 'lockwidgets.ico'))) } catch { }
 $ui = @{}
-foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'OllamaBox', 'OllamaNote', 'PetThumb', 'PetBox', 'NotifApps', 'ThemeBox','MusicBox', 'LockLiveBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
+foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'OllamaBox', 'OllamaNote', 'PetThumb', 'PetBox', 'NotifApps', 'ThemeBox','MusicBox', 'LockLiveBox', 'SizeBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
     'GrokDay', 'GrokMonth', 'SpBtn', 'SpStatus', 'SpPastePanel', 'SpSignIn', 'SpClient', 'TdBtn', 'TdStatus', 'TdPastePanel', 'TdSave', 'TdToken', 'CalBtn', 'CalStatus', 'CalPastePanel', 'CalSave', 'CalUrl', 'TasksNote', 'HomeCity', 'ClockList', 'ClockUp', 'ClockDown', 'ClockRemove', 'ClockAdd', 'ClockPick', 'ClockNote', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
     $ui[$n] = $win.FindName($n)
 }
@@ -302,6 +304,7 @@ $ui.OllamaBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf($script:ollamaMode
 if ($ollamaUp) { $ui.OllamaNote.Text = 'One line about your unread notifications, written on this PC by Ollama (nothing is sent online). Desktop, Pills theme: click the notifications pill to see it.' }
 else { $ui.OllamaNote.Text = 'Ollama is not running or not installed (ollama.com). The summary is written on this PC by Ollama; nothing is sent online.' }
 $ui.MusicBox.SelectedIndex = [int](@('card', 'block') -contains ([string]$S.music_style).ToLower())
+$ui.SizeBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@('auto', '100', '115', '130'), ([string]$S.widget_size).Trim().ToLower()))
 $ui.LockLiveBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@('off', '3', '5', '7'), ([string]$S.lock_live).Trim()))
 
 # pets: every pets\<id>\<id>.json; the picture beside the list plays the idle strip
@@ -805,6 +808,7 @@ function Get-Changes([bool]$lookup) {
     $c.home_theme = @('pills', 'terminal')[$hm.theme]
     $c.music_style = @('pill', 'card')[$ui.MusicBox.SelectedIndex]
     $c.lock_live = @('off', '3', '5', '7')[$ui.LockLiveBox.SelectedIndex]
+    $c.widget_size = @('auto', '100', '115', '130')[$ui.SizeBox.SelectedIndex]
     $c.desktop = @('no', 'yes')[[int][bool]$ui.DeskOn.IsChecked]
     $c.desktop_pet = @('no', 'yes')[[int][bool]$ui.DeskPet.IsChecked]
     if ($ui.OllamaBox.SelectedIndex -ge 0) { $c.ollama_model = $script:ollamaModels[$ui.OllamaBox.SelectedIndex] }
@@ -910,6 +914,7 @@ function Request-FreshPreview { $script:needFresh = $true; Request-Preview }
 
 $ui.ThemeBox.Add_SelectionChanged({ Request-Preview })
 $ui.MusicBox.Add_SelectionChanged({ Request-Preview })
+$ui.SizeBox.Add_SelectionChanged({ Request-Preview })
 foreach ($v in $rows.Values) {
     $v.cb.Add_Checked({ Request-Preview }); $v.cb.Add_Unchecked({ Request-Preview })
     if ($v.combo) { $v.combo.Add_SelectionChanged({ Request-Preview }) }

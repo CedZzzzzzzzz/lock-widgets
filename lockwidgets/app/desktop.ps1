@@ -1122,6 +1122,10 @@ function Save-LockShot([string]$statePath, [string]$OutFile = '') {
     $L = Read-Settings $settingsPath
     $lst = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
     $wPx = 1920; $hPx = 1080; if ($lst.screen -and $lst.screen.w -gt 0 -and $lst.screen.h -gt 0) { $wPx = [int]$lst.screen.w; $hPx = [int]$lst.screen.h }
+    # widget_size: a narrower page scaled up to the screen. A local $SW: PowerShell scoping is dynamic, so the
+    # builders called from here use it too, and the desktop's own $SW is untouched.
+    $zoom = 1.0; if ($lst.screen -and $lst.screen.zoom -gt 0) { $zoom = [double]$lst.screen.zoom }
+    $SW = [Math]::Round(1920 / $zoom)
     $LH = [Math]::Round($SW * $hPx / $wPx)   # logical height (PowerShell names ignore case: keep it apart from the pixel sizes)
     $terminal = [string]$L.theme -eq 'terminal'; if ($Theme) { $terminal = $Theme -eq 'terminal' }
 
@@ -1208,7 +1212,7 @@ $script:lockLastShot = [DateTime]::MinValue; $script:lockLastFeed = [DateTime]::
 function Step-LockLive {
     $n = [int](Get-SettingNumber $script:S.lock_live 0)
     if (@(3, 5, 7) -notcontains $n) { return }
-    if (-not (Get-Process LogonUI -ErrorAction SilentlyContinue)) { $script:lockLastFeed = [DateTime]::MinValue; return }   # unlocked: fresh data at the next lock
+    if (-not $script:locked) { $script:lockLastFeed = [DateTime]::MinValue; return }   # unlocked: fresh data at the next lock
     if (-not [LwPower]::DisplayOn) { return }
     if ([string]$script:S.set_method -eq 'csp') {   # csp needs admin; this app runs without it
         if (-not $script:lockCspLogged) { $script:lockCspLogged = $true; Write-DeskLog 'live lock screen needs set_method = winrt' }
@@ -1273,7 +1277,8 @@ if (Get-SettingBool $script:S.desktop $true) { $win.Show() }
 if ($script:pet -and (Get-SettingBool $script:S.desktop_pet $true)) { $script:pet.win.Show() }
 Build-All
 $script:tray = New-TrayIcon
-Start-Collect
+# Saved data shows at once; the first collect waits ~45 s so it does not add to the sign-in rush (the timer below starts it)
+if (Test-Path (Join-Path $dataDir 'state.json')) { $script:lastCollect = (Get-Date).AddSeconds(-75) } else { Start-Collect }
 
 $script:stamp = @{}
 function Get-Stamp([string]$p) { if (Test-Path $p) { (Get-Item $p).LastWriteTimeUtc.Ticks } else { 0 } }
@@ -1287,10 +1292,10 @@ $every1.Add_Tick({
         $before = ''; if ($script:media) { $before = "$($script:media.title)|$($script:media.artist)|$($script:media.state)|$($script:media.source)" }
         Update-Media
         $after = ''; if ($script:media) { $after = "$($script:media.title)|$($script:media.artist)|$($script:media.state)|$($script:media.source)" }
-        if ($after -ne $before) { Build-All } else { Update-Live }
+        if (-not $script:away) { if ($after -ne $before) { Build-All } else { Update-Live } }
         Update-TaskJobs
         # the pet steps aside while a full-screen app (video, game) has the screen
-        if ($script:pet -and -not $script:petHidden -and (Get-SettingBool $script:S.desktop_pet $true)) {
+        if (-not $script:away -and $script:pet -and -not $script:petHidden -and (Get-SettingBool $script:S.desktop_pet $true)) {
             if ([LwWin]::FullScreenApp($screenW, $screenH)) { if ($script:pet.win.IsVisible) { $script:pet.win.Hide() } } elseif (-not $script:pet.win.IsVisible) { $script:pet.win.Show() }
         }
     } catch { Write-OnceLog 'tick' $_ }
@@ -1320,19 +1325,32 @@ $every5.Add_Tick({
         Update-System   # music is read every second (see above)
         # Terminal on the home screen: darker wallpaper, like the lock screen picture
         try { Sync-WallpaperDim ((Get-SettingBool $script:S.desktop $true) -and [string]$script:S.theme -eq 'terminal') $dataDir } catch { Write-OnceLog 'dim' $_ }
-        Build-All
-        if ($win.IsVisible) { [LwWin]::ToBottom((New-Object Windows.Interop.WindowInteropHelper $win).Handle) }
+        if (-not $script:away) {   # nobody sees the desktop while locked or with the screen off
+            Build-All
+            if ($win.IsVisible) { [LwWin]::ToBottom((New-Object Windows.Interop.WindowInteropHelper $win).Handle) }
+        }
     } catch { Write-DeskLog "refresh failed: $($_.Exception.Message)" }
 })
 $petTimer = New-Object Windows.Threading.DispatcherTimer; $petTimer.Interval = [TimeSpan]::FromMilliseconds(50)
 $script:errSeen = @{}
 function Write-OnceLog([string]$where, $err) { $k = "$where|$($err.Exception.Message)"; if (-not $script:errSeen[$k]) { $script:errSeen[$k] = $true; Write-DeskLog "$where failed: $($err.Exception.Message) (line $($err.InvocationInfo.ScriptLineNumber))" } }
-$petTimer.Add_Tick({ try { Step-Pet } catch { Write-OnceLog 'pet' $_ } })
+$petTimer.Add_Tick({ if ($script:away) { return }; try { Step-Pet } catch { Write-OnceLog 'pet' $_ } })
 # the taskbar, ten times a second: an auto-hide taskbar slides in about a fifth of a second
 $barTimer = New-Object Windows.Threading.DispatcherTimer; $barTimer.Interval = [TimeSpan]::FromMilliseconds(100)
-$barTimer.Add_Tick({ try { Update-Taskbar } catch { Write-OnceLog 'taskbar' $_ } })
+$barTimer.Add_Tick({ if ($script:away) { return }; try { Update-Taskbar } catch { Write-OnceLog 'taskbar' $_ } })
 $lockTimer = New-Object Windows.Threading.DispatcherTimer; $lockTimer.Interval = [TimeSpan]::FromSeconds(1)
-$lockTimer.Add_Tick({ try { Step-LockLive } catch { Write-OnceLog 'live lock' $_ } })
+# Once a second: locked (LogonUI runs only while the lock screen is up) or screen off = away: the desktop stops
+# drawing and the pet rests until the owner is back.
+$script:locked = $false; $script:away = $false
+$lockTimer.Add_Tick({
+    try {
+        $was = $script:away
+        $script:locked = [bool](Get-Process LogonUI -ErrorAction SilentlyContinue)
+        $script:away = $script:locked -or -not [LwPower]::DisplayOn
+        if ($was -and -not $script:away) { $script:lastPetTick = Get-Date; Build-All }   # back: show what changed meanwhile
+        Step-LockLive
+    } catch { Write-OnceLog 'live lock' $_ }
+})
 try { [LwPower]::Start() } catch { Write-DeskLog "display listener: $($_.Exception.Message)" }   # without it, assume the screen is on
 $every1.Start(); $every5.Start(); $barTimer.Start(); $petTimer.Start(); $lockTimer.Start()   # the pet tick skips while there is no pet
 Write-DeskLog 'started'
