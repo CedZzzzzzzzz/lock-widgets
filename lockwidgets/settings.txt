@@ -24,6 +24,7 @@ scale = auto                 # or 1.25
 clock_box = 38,9,62,29       # % left,top,right,bottom kept clear for the Windows clock
 draw_clock = no
 set_method = winrt           # winrt, or csp (needs admin)
+ollama_model = qwen2.5-coder:1.5b   # local Ollama model for the desktop's one-line notification summary; blank = off
 lock_live = off              # 3, 5 or 7: redraw the lock screen every few seconds while locked (needs the desktop widgets app running)
 
 pet = nyx

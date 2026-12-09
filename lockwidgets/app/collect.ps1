@@ -510,7 +510,7 @@ if ($notifications -and ([string]$S.ollama_model).Trim()) {
             # shortcut: Ollama's default local address only; add an ollama_url setting if it ever runs elsewhere
             $body = @{ model = ([string]$S.ollama_model).Trim(); stream = $false; options = @{ temperature = 0.2; num_predict = 40 }
                 prompt = "Summarize these unread notifications in one line under 12 words, no quotes:`n" + ($lines -join "`n") } | ConvertTo-Json
-            $r = Invoke-RestMethod 'http://localhost:11434/api/generate' -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 10
+            $r = Invoke-RestMethod 'http://127.0.0.1:11434/api/generate' -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 10
             $t = (([string]$r.response).Trim() -split "`n")[0].Trim().Trim('"', "'")
             if ($t.Length -gt 120) { $t = $t.Substring(0, 120) }
             if ($t) { $notifications.summary = $t }

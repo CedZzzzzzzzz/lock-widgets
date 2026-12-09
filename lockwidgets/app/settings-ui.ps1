@@ -82,6 +82,11 @@ $xaml = @'
           <TextBlock Style="{StaticResource H}" Text="Desktop"/>
           <CheckBox x:Name="DeskOn" Content="Live widgets on the desktop (clock, music, usage... update every few seconds)" Margin="0,0,0,8"/>
           <CheckBox x:Name="DeskPet" Content="Pet walks along the taskbar, on top of your windows"/>
+          <DockPanel Margin="0,10,0,0">
+            <TextBlock DockPanel.Dock="Left" Text="Notification summary" Width="150" VerticalAlignment="Center"/>
+            <ComboBox x:Name="OllamaBox" ToolTip="The Ollama model that writes the one-line summary, or Off"/>
+          </DockPanel>
+          <TextBlock x:Name="OllamaNote" Style="{StaticResource Note}" Margin="0,4,0,0"/>
           <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="The lock screen is a picture Windows shows; it updates when you lock the PC and every few minutes. The desktop widgets are live. Right-click the Lock Widgets icon in the tray (near the clock) to hide them or quit."/>
         </StackPanel></Border>
 
@@ -255,7 +260,7 @@ $xaml = @'
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join-Path $PSScriptRoot 'lockwidgets.ico'))) } catch { }
 $ui = @{}
-foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'PetThumb', 'PetBox', 'NotifApps', 'ThemeBox','MusicBox', 'LockLiveBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
+foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'OllamaBox', 'OllamaNote', 'PetThumb', 'PetBox', 'NotifApps', 'ThemeBox','MusicBox', 'LockLiveBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
     'GrokDay', 'GrokMonth', 'SpBtn', 'SpStatus', 'SpPastePanel', 'SpSignIn', 'SpClient', 'TdBtn', 'TdStatus', 'TdPastePanel', 'TdSave', 'TdToken', 'CalBtn', 'CalStatus', 'CalPastePanel', 'CalSave', 'CalUrl', 'TasksNote', 'HomeCity', 'ClockList', 'ClockUp', 'ClockDown', 'ClockRemove', 'ClockAdd', 'ClockPick', 'ClockNote', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
     $ui[$n] = $win.FindName($n)
 }
@@ -286,6 +291,16 @@ function Show-LatestLockScreen {
 $ui.ThemeBox.SelectedIndex = [int]([string]$S.theme -eq 'terminal')
 $ui.DeskOn.IsChecked = (Get-SettingBool $S.desktop $true)
 $ui.DeskPet.IsChecked = (Get-SettingBool $S.desktop_pet $true)
+# Ollama: Off, then the models installed in the local Ollama (plus the saved one if Ollama is not running now)
+$script:ollamaModels = @('')
+$ollamaUp = $false
+try { $tags = Invoke-RestMethod 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2; $ollamaUp = $true; $script:ollamaModels += @($tags.models | ForEach-Object { [string]$_.name } | Where-Object { $_ }) } catch { }
+$curModel = ([string]$S.ollama_model).Trim()
+if ($curModel -and $script:ollamaModels -notcontains $curModel) { $script:ollamaModels += $curModel }
+foreach ($m in $script:ollamaModels) { [void]$ui.OllamaBox.Items.Add($(if ($m) { $m } else { 'Off' })) }
+$ui.OllamaBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf($script:ollamaModels, $curModel))
+if ($ollamaUp) { $ui.OllamaNote.Text = 'One line about your unread notifications, written on this PC by Ollama (nothing is sent online). Desktop, Pills theme: click the notifications pill to see it.' }
+else { $ui.OllamaNote.Text = 'Ollama is not running or not installed (ollama.com). The summary is written on this PC by Ollama; nothing is sent online.' }
 $ui.MusicBox.SelectedIndex = [int](@('card', 'block') -contains ([string]$S.music_style).ToLower())
 $ui.LockLiveBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@('off', '3', '5', '7'), ([string]$S.lock_live).Trim()))
 
@@ -792,6 +807,7 @@ function Get-Changes([bool]$lookup) {
     $c.lock_live = @('off', '3', '5', '7')[$ui.LockLiveBox.SelectedIndex]
     $c.desktop = @('no', 'yes')[[int][bool]$ui.DeskOn.IsChecked]
     $c.desktop_pet = @('no', 'yes')[[int][bool]$ui.DeskPet.IsChecked]
+    if ($ui.OllamaBox.SelectedIndex -ge 0) { $c.ollama_model = $script:ollamaModels[$ui.OllamaBox.SelectedIndex] }
     if ($ui.PetBox.SelectedIndex -ge 0 -and $script:pets.Count) { $c.pet = $script:pets[$ui.PetBox.SelectedIndex].id }
     $c.notif_apps = (@($script:notifBoxes | Where-Object { $_.IsChecked } | ForEach-Object { [string]$_.Content }) -join ', ')
     foreach ($pair in @(@('show', '_place', $lk), @('home_show', '_home_place', $hm))) {
