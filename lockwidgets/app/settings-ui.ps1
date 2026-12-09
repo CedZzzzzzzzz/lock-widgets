@@ -84,6 +84,25 @@ $xaml = @'
         </StackPanel></Border>
 
         <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Pet"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Width="104" Height="104" Background="#1B1B1F" CornerRadius="6">
+              <Image x:Name="PetThumb" Width="96" Height="96" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+            </Border>
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+              <ComboBox x:Name="PetBox" Width="240" HorizontalAlignment="Left"/>
+              <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="Shown on the lock screen and, if turned on above, walking along the taskbar."/>
+            </StackPanel>
+          </DockPanel>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Notifications"/>
+          <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8" Text="Tick the apps whose notifications count. They come from the Windows notification center, so a notification you dismiss stops counting. Gmail or Facebook in Chrome show as Google Chrome; install them as apps from Chrome (the install icon in the address bar) to list them on their own."/>
+          <WrapPanel x:Name="NotifApps"/>
+        </StackPanel></Border>
+
+        <Border Style="{StaticResource Card}"><StackPanel>
           <TextBlock Style="{StaticResource H}" Text="Widgets"/>
           <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8" x:Name="WidgetsNote" Text="Tick what you want on the lock screen and pick where it goes. Places apply to the Pills theme. A widget with nothing to show stays hidden."/>
           <Grid x:Name="WidgetGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="190"/></Grid.ColumnDefinitions></Grid>
@@ -222,7 +241,7 @@ $xaml = @'
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join-Path $PSScriptRoot 'lockwidgets.ico'))) } catch { }
 $ui = @{}
-foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'ThemeBox','MusicBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
+foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'PetThumb', 'PetBox', 'NotifApps', 'ThemeBox','MusicBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
     'GrokDay', 'GrokMonth', 'TdBtn', 'TdStatus', 'TdPastePanel', 'TdSave', 'TdToken', 'CalBtn', 'CalStatus', 'CalPastePanel', 'CalSave', 'CalUrl', 'TasksNote', 'HomeCity', 'ClockList', 'ClockUp', 'ClockDown', 'ClockRemove', 'ClockAdd', 'ClockPick', 'ClockNote', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
     $ui[$n] = $win.FindName($n)
 }
@@ -254,6 +273,47 @@ $ui.ThemeBox.SelectedIndex = [int]([string]$S.theme -eq 'terminal')
 $ui.DeskOn.IsChecked = (Get-SettingBool $S.desktop $true)
 $ui.DeskPet.IsChecked = (Get-SettingBool $S.desktop_pet $true)
 $ui.MusicBox.SelectedIndex = [int](@('card', 'block') -contains ([string]$S.music_style).ToLower())
+
+# pets: every pets\<id>\<id>.json; the picture beside the list plays the idle strip
+$script:pets = @(Get-ChildItem (Join-Path $Root 'pets') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+    $jp = Join-Path $_.FullName "$($_.Name).json"
+    if (Test-Path $jp) { try { $j = ConvertFrom-Json ([IO.File]::ReadAllText($jp)); @{ id = $_.Name; name = [string]$j.name; kind = [string]$j.type; dir = $_.FullName; json = $j } } catch { } }
+})
+foreach ($p in $script:pets) { [void]$ui.PetBox.Items.Add($(if ($p.kind) { "$($p.name) ($($p.kind))" } else { $p.name })) }
+$ui.PetBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@($script:pets | ForEach-Object { $_.id }), ([string]$S.pet).Trim().ToLowerInvariant()))
+$script:petFrames = @(); $script:petFrame = 0
+$petTimer = New-Object Windows.Threading.DispatcherTimer
+$petTimer.Add_Tick({ if ($script:petFrames.Count) { $script:petFrame = ($script:petFrame + 1) % $script:petFrames.Count; $ui.PetThumb.Source = $script:petFrames[$script:petFrame] } })
+function Show-Pet {
+    $petTimer.Stop(); $script:petFrames = @(); $ui.PetThumb.Source = $null
+    $p = $script:pets[$ui.PetBox.SelectedIndex]; if (-not $p) { return }
+    try {
+        $idle = $p.json.states.idle; $fw = [int]$p.json.frame_size[0]; $fh = [int]$p.json.frame_size[1]
+        $strip = Get-Bitmap (Join-Path $p.dir ([string]$idle.file))
+        $n = [Math]::Max(1, [int]$idle.frames)
+        $script:petFrames = @(for ($i = 0; $i -lt $n; $i++) { New-Object Windows.Media.Imaging.CroppedBitmap $strip, (New-Object Windows.Int32Rect ($i * $fw), 0, $fw, $fh) })
+        $script:petFrame = 0; $ui.PetThumb.Source = $script:petFrames[0]
+        $petTimer.Interval = [TimeSpan]::FromMilliseconds([Math]::Max(60, [int](Get-SettingNumber $idle.duration_ms 160)))
+        if ($n -gt 1) { $petTimer.Start() }
+    } catch { }
+}
+Show-Pet
+$ui.PetBox.Add_SelectionChanged({ Show-Pet; Request-Preview })
+
+# notification apps: the usual ones, the ones ticked now, and every app seen on this PC (collect.ps1 lists them)
+$notifWant = @(([string]$S.notif_apps) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$notifAll = $notifWant -contains 'all'
+$names = @(([string]$script:SettingDefaults.notif_apps) -split ',' | ForEach-Object { $_.Trim() }) + @($notifWant | Where-Object { $_ -ne 'all' })
+$seenPath = Join-Path $Root 'output\notif_apps.json'
+if (Test-Path $seenPath) { try { $j = ConvertFrom-Json ([IO.File]::ReadAllText($seenPath)); $names += @($j) } catch { } }
+$script:notifBoxes = @()
+foreach ($nm in @($names | Where-Object { $_ } | Sort-Object -Unique)) {
+    $cb = New-Object Windows.Controls.CheckBox
+    $cb.Content = $nm; $cb.Margin = '0,4,18,4'; $cb.MinWidth = 140
+    $cb.IsChecked = ($notifAll -or @($notifWant | Where-Object { $_ -eq $nm }).Count -gt 0)
+    $cb.Add_Checked({ Request-Preview }); $cb.Add_Unchecked({ Request-Preview })
+    [void]$ui.NotifApps.Children.Add($cb); $script:notifBoxes += $cb
+}
 
 $rows = [ordered]@{}
 $r = 0
@@ -674,6 +734,8 @@ function Get-Changes([bool]$lookup) {
     $c.music_style = @('pill', 'card')[$ui.MusicBox.SelectedIndex]
     $c.desktop = @('no', 'yes')[[int][bool]$ui.DeskOn.IsChecked]
     $c.desktop_pet = @('no', 'yes')[[int][bool]$ui.DeskPet.IsChecked]
+    if ($ui.PetBox.SelectedIndex -ge 0 -and $script:pets.Count) { $c.pet = $script:pets[$ui.PetBox.SelectedIndex].id }
+    $c.notif_apps = (@($script:notifBoxes | Where-Object { $_.IsChecked } | ForEach-Object { [string]$_.Content }) -join ', ')
     foreach ($pair in @(@('show', '_place', $lk), @('home_show', '_home_place', $hm))) {
         $l = $pair[2]
         $on = @($rows.Keys | Where-Object { $l.on[$_] })
@@ -837,6 +899,8 @@ if ($SelfTest) {
     $ui.MusicBox.SelectedIndex = 1
     $rows['codex'].cb.IsChecked = $false
     $rows['github'].combo.SelectedIndex = [array]::IndexOf($spotKeys, 'middle-right')
+    $ui.PetBox.SelectedIndex = [array]::IndexOf(@($script:pets | ForEach-Object { $_.id }), 'kitsu')
+    foreach ($cb in $script:notifBoxes) { if ([string]$cb.Content -eq 'Slack') { $cb.IsChecked = $false } }
     $ui.GrokDay.Text = '33'
     $ui.GhRepo.Text = 'https://github.com/octo/hello.git'
     $ui.TasksBox.Text = "[x] One`r`nTwo"

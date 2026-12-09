@@ -98,7 +98,7 @@ if ($Cache -and (Test-Path $Cache)) { $cached = Get-Source 'cache' { [IO.File]::
 if ($cached) {
     $llm = $null; $world = $null   # JSON turns a 1-item list into an object; the page needs lists
     if ($cached.llm) { $llm = @($cached.llm) }
-    $tasks = $cached.tasks; $github = $cached.github; $streak = $cached.streak; $notifications = $cached.notifications
+    $tasks = $cached.tasks; $github = $cached.github; $streak = $cached.streak; $notifApps = @($cached.notif_apps | Where-Object { $_ })
     $weather = $cached.weather; $system = $cached.system; $media = $cached.media; $meeting = $cached.meeting
     if ($cached.world) { $world = @($cached.world) }
 } else {   # sources below are not indented under this else, to keep the diff small
@@ -126,7 +126,8 @@ function Get-CodexLimits([string]$dir) {
             if ($reset.Success -and [int64]$reset.Groups['v'].Value -lt $nowUnix) { continue }
             $r[$pair[1]] = Get-SettingPct $pct.Groups['v'].Value
         }
-        return $r
+        # newer Codex also logs other limits (e.g. "premium") with primary/secondary null: keep looking back
+        if ($null -ne $r.session -or $null -ne $r.weekly) { return $r }
     }
     return $r
 }
@@ -356,14 +357,40 @@ fragment R on Repository { nameWithOwner defaultBranchRef { target { ... on Comm
     if ($gh) { $github = $gh.github; $streak = $gh.streak }
 }
 
-$notifications = Get-Source 'notifications' {
-    $extra = [int](Get-SettingNumber $S.extra_notifications 0)
-    $gh = 0
-    if ($github) { $gh = $github.notifications }
-    if ($gh + $extra -le 0) { return $null }
-    $src = $null
-    if ($gh -gt 0) { $src = 'GitHub' }
-    [ordered]@{ unread = $gh + $extra; sources = $src }
+# Every app's notifications still in the Windows notification center (Discord, Slack, Chrome...), plus
+# GitHub's unread count. Grouped per app, newest first; notif_apps picks which count (after the cache, below).
+# Web notifications only carry the browser's name: Gmail or Facebook installed as an app from Chrome show as their own.
+$notifApps = Get-Source 'notifications' {
+    $byApp = [ordered]@{}
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [void][Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $l = [Windows.UI.Notifications.Management.UserNotificationListener]::Current
+    if ([string]$l.GetAccessStatus() -ne 'Allowed') { Write-LwLog 'notifications: Windows does not allow reading notifications (Settings, Privacy, Notifications)' }
+    else {
+        $asTask = @([WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+        $t = $asTask.MakeGenericMethod([Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]]).Invoke($null, @($l.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)))
+        if (-not $t.Wait(10000)) { throw 'the notification center did not answer' }
+        foreach ($n in @($t.Result | Sort-Object { $_.CreationTime.UtcDateTime } -Descending)) {
+            $app = ''; try { $app = [string]$n.AppInfo.DisplayInfo.DisplayName } catch { }
+            if (-not $app) { continue }
+            $texts = @()
+            try { $b = $n.Notification.Visual.GetBinding([Windows.UI.Notifications.KnownNotificationBindings]::ToastGeneric); if ($b) { $texts = @($b.GetTextElements() | ForEach-Object { ([string]$_.Text).Trim() } | Where-Object { $_ }) } } catch { }
+            if (-not $byApp.Contains($app)) { $byApp[$app] = [ordered]@{ name = $app; count = 0; items = @() } }
+            $a = $byApp[$app]; $a.count++
+            if ($a.items.Count -lt 3 -and $texts.Count) {
+                $title = $texts[0]; if ($title.Length -gt 80) { $title = $title.Substring(0, 80) }
+                $body = ''; if ($texts.Count -gt 1) { $body = $texts[1]; if ($body.Length -gt 120) { $body = $body.Substring(0, 120) } }
+                $a.items += [ordered]@{ title = $title; text = $body; at = $n.CreationTime.LocalDateTime.ToString('HH:mm', $Inv) }
+            }
+        }
+    }
+    if ($github -and $github.notifications -gt 0) { $byApp['GitHub'] = [ordered]@{ name = 'GitHub'; count = [int]$github.notifications; items = @() } }
+    # names seen, for the settings window's app list
+    $seenPath = Join-Path $OutDir 'notif_apps.json'
+    $seen = @(); if (Test-Path $seenPath) { try { $j = ConvertFrom-Json ([IO.File]::ReadAllText($seenPath)); $seen = @($j) } catch { } }
+    $seen = @(@($byApp.Keys) + $seen | Where-Object { $_ } | Select-Object -Unique | Select-Object -First 40)
+    [IO.File]::WriteAllText($seenPath, (ConvertTo-Json @($seen)), $Utf8)
+    @($byApp.Values)
 }
 
 # ---------- weather ----------
@@ -449,10 +476,22 @@ $world = @(Get-Source 'world clocks' {
 if ($world.Count -eq 0) { $world = $null }
 
 if ($Cache) {
-    $blocks = [ordered]@{ llm = $llm; tasks = $tasks; github = $github; streak = $streak; notifications = $notifications; weather = $weather; system = $system; media = $media; world = $world; meeting = $meeting }
+    $blocks = [ordered]@{ llm = $llm; tasks = $tasks; github = $github; streak = $streak; notif_apps = $notifApps; weather = $weather; system = $system; media = $media; world = $world; meeting = $meeting }
     Get-Source 'cache' { [IO.File]::WriteAllText($Cache, ($blocks | ConvertTo-Json -Depth 8), $Utf8) } | Out-Null
 }
 }   # end of: sources (skipped when the preview cache was reused)
+
+# ---------- notifications: only the apps ticked in notif_apps (all = every app), most first ----------
+
+$notifications = Get-Source 'notifications' {
+    $want = @(([string]$S.notif_apps) -split ',' | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+    $apps = @($notifApps | Where-Object { $_ -and ($want -contains 'all' -or $want -contains ([string]$_.name).ToLowerInvariant()) } | Sort-Object { - [int]$_.count })
+    $extra = [int](Get-SettingNumber $S.extra_notifications 0)
+    $total = $extra; foreach ($a in $apps) { $total += [int]$a.count }
+    if ($total -le 0) { return $null }
+    $src = $null; if ($apps.Count) { $src = (@($apps | Select-Object -First 3 | ForEach-Object { $_.name }) -join ', ') }
+    [ordered]@{ unread = $total; sources = $src; apps = $apps }
+}
 
 # ---------- show = ... (drop what the owner hid, so layout and pet zones match what is drawn) ----------
 

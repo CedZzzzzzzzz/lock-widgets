@@ -43,6 +43,7 @@ github_token =
 github_user =
 github_repo =                # owner/name for the CI status
 extra_notifications = 0
+notif_apps = Discord, Slack, Google Chrome, Microsoft Edge, Gmail, Facebook, Messenger, WhatsApp, Telegram, Outlook, Mail, Microsoft Teams, GitHub   # or all
 weather_lat = 
 weather_lon = 
 home_clock = Manila|MNL      # name|code of this PC's time zone on the Terminal world clock; blank hides it

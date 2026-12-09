@@ -6,5 +6,9 @@
     {"id": "grok",   "day_pct": 30,     "month_pct": 17}
   ],
   "tasks": {"open": 3, "completed_since_last": 1},
-  "notifications": {"unread": 8}
+  "notifications": {"unread": 8, "sources": "Discord, Gmail, GitHub", "apps": [
+    {"name": "Discord", "count": 4, "items": [{"title": "Sam in #general", "text": "pushed the fix, can you check", "at": "20:12"}, {"title": "Ana", "text": "lunch tomorrow?", "at": "19:40"}]},
+    {"name": "Gmail", "count": 2, "items": [{"title": "Lena Ortiz", "text": "Invoice for November", "at": "18:05"}]},
+    {"name": "GitHub", "count": 2, "items": []}
+  ]}
 }

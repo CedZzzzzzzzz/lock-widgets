@@ -1,0 +1,105 @@
+{
+    "id":  "kitsu",
+    "name":  "Kitsu",
+    "type":  "fox",
+    "frame_size":  [
+                       32,
+                       32
+                   ],
+    "anchor":  [
+                   16,
+                   31
+               ],
+    "facing":  "right",
+    "palette":  [
+                    "#24171D",
+                    "#58242A",
+                    "#8D303A",
+                    "#C53648",
+                    "#F05B6A",
+                    "#FF9FA6",
+                    "#BFAEB6",
+                    "#E4D5D8",
+                    "#F8E9E4",
+                    "#FFF8EE",
+                    "#B87F39",
+                    "#E7B563",
+                    "#FFD596"
+                ],
+    "states":  {
+                   "idle":  {
+                                "file":  "kitsu_idle.png",
+                                "frames":  4,
+                                "duration_ms":  160,
+                                "loop":  true
+                            },
+                   "walk":  {
+                                "file":  "kitsu_walk.png",
+                                "frames":  6,
+                                "duration_ms":  120,
+                                "loop":  true
+                            },
+                   "sit":  {
+                               "file":  "kitsu_sit.png",
+                               "frames":  2,
+                               "duration_ms":  400,
+                               "loop":  true
+                           },
+                   "sleep":  {
+                                 "file":  "kitsu_sleep.png",
+                                 "frames":  4,
+                                 "duration_ms":  250,
+                                 "loop":  true
+                             },
+                   "play":  {
+                                "file":  "kitsu_play.png",
+                                "frames":  6,
+                                "duration_ms":  120,
+                                "loop":  true
+                            },
+                   "react":  {
+                                 "file":  "kitsu_react.png",
+                                 "frames":  3,
+                                 "duration_ms":  120,
+                                 "loop":  false
+                             },
+                   "happy":  {
+                                 "file":  "kitsu_happy.png",
+                                 "frames":  3,
+                                 "duration_ms":  120,
+                                 "loop":  false
+                             },
+                   "climb":  {
+                                 "file":  "kitsu_climb.png",
+                                 "frames":  4,
+                                 "duration_ms":  140,
+                                 "loop":  true
+                             },
+                   "hang":  {
+                                "file":  "kitsu_hang.png",
+                                "frames":  2,
+                                "duration_ms":  300,
+                                "loop":  true
+                            },
+                   "special":  {
+                                   "file":  "kitsu_special.png",
+                                   "frames":  8,
+                                   "duration_ms":  100,
+                                   "loop":  false
+                               }
+               },
+    "lockscreen_pose":  {
+                            "walk":  2,
+                            "special":  4
+                        },
+    "overlay_offset":  {
+                           "bubble":  [
+                                          20,
+                                          -6
+                                      ],
+                           "mark":  [
+                                        24,
+                                        -4
+                                    ]
+                       }
+}

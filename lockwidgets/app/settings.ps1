@@ -7,6 +7,8 @@ $script:SettingDefaults = [ordered]@{
     pet = 'nyx'; pet_scale = '3'; quiet_start = '00:30'; quiet_end = '07:00'; show_speech = 'yes'; notif_threshold = '5'; music_style = 'pill'; desktop = 'yes'; desktop_pet = 'yes'
     claude_session = 'auto'; claude_weekly = 'auto'; codex_session = 'auto'; codex_weekly = 'auto'; grok_day = ''; grok_month = ''
     github_token = ''; github_user = ''; github_repo = ''; extra_notifications = '0'
+    # apps whose notifications count (names as Windows shows them), or all
+    notif_apps = 'Discord, Slack, Google Chrome, Microsoft Edge, Gmail, Facebook, Messenger, WhatsApp, Telegram, Outlook, Mail, Microsoft Teams, GitHub'
     weather_lat = '14.5995'; weather_lon = '120.9842'; home_clock = ''; world_clocks = ''; weather_city = ''
     home_theme = ''; home_show = ''
 }
