@@ -28,7 +28,16 @@ the music bar moves, CPU and music update every 5 seconds, GitHub, Claude, weath
 2 minutes. The cat walks along the taskbar on top of your windows and steps aside during
 full-screen videos and games. They start when you sign in. Right-click the Lock Widgets icon in the tray
 (near the clock) for Settings, Hide widgets, Hide pet or Quit. Turn either off in the Desktop
-section of the Lock Widgets window.
+section of the Lock Widgets window. While the PC is locked or the screen is off, the desktop
+widgets and the cat rest, to save power.
+
+
+LIVE LOCK SCREEN
+----------------
+In the Lock Widgets window, Look > "Live lock screen", pick Every 3, 5 or 7 seconds. While the
+PC is locked and the screen is on, the lock screen picture is then redrawn that often, so the
+music bar and CPU move there too. It needs the desktop widgets running (they start when you
+sign in). It stops while the screen is off.
 
 
 CHANGE THINGS
@@ -69,6 +78,18 @@ Notes
     notifications, your contribution streak and, with github_repo = owner/name, CI on main.
   - Music: shows what Spotify (or another player) is playing. music_style picks the look:
     pill or card on the Pills theme, line or block on the Terminal theme.
+  - Spotify progress bar and cover: in the Lock Widgets window, Connections > Spotify > Connect.
+    Spotify's developer page opens: click Create app, name it Lock Widgets, add the Redirect URI
+    http://127.0.0.1:8974/callback, Save, then copy the Client ID into the window and click
+    "Sign in to Spotify". You don't need the Client secret. This keeps Windows' own media
+    player off the lock screen (leave Spotify's "desktop overlay" setting off).
+  - Widget size: Look > "Widget size". Auto follows Windows' display scaling (Settings >
+    System > Display > Scale), so a laptop at 125% or 150% gets bigger widgets.
+  - Notification summary (optional): if Ollama (ollama.com) is installed, the desktop shows a
+    one-line summary of your unread notifications, written on this PC. Pick the model, or
+    Off, in the Desktop section. The lock screen never shows message text.
+  - Another PC: copy the folder there and run install.bat. Connect Spotify, Todoist, Calendar
+    and GitHub again on that PC; their saved sign-ins only work on the PC that made them.
   - The clock and date come from Windows itself. If the widgets touch them, adjust clock_box
     (left, top, right, bottom in % of the screen).
 

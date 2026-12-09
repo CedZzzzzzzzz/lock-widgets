@@ -21,15 +21,18 @@
 ## Features
 
 - **Lock screen dashboard.** Widgets are drawn into a picture and set as the lock screen every 10 minutes, at sign-in and when you lock the PC.
+- **Live lock screen (optional).** While the PC is locked and the screen is on, the picture is redrawn every 3, 5 or 7 seconds, so music and CPU move on the lock screen too.
 - **Live desktop widgets.** The same widgets run live on the desktop, behind your windows, with their own layout. The clock ticks, music updates every second, and data refreshes every few minutes.
 - **AI usage meters.** Claude (5-hour and weekly, read from Claude Code's status line), Codex (read from the Codex CLI's local logs) and Grok (typed in).
-- **Music.** Spotify and other media players via Windows' media sessions, with a fallback that reads Spotify and YouTube window titles. Play, pause, next and previous on the desktop.
+- **Music.** Spotify and other media players via Windows' media sessions, with a fallback that reads Spotify and YouTube window titles. Connect Spotify to get the progress bar and cover without Windows' own media player on the lock screen. Play, pause, next and previous on the desktop.
 - **GitHub.** Review requests, notifications, contribution streak and CI status for one repo.
 - **Weather, system and battery.** Weather from Open-Meteo (no API key), plus CPU, memory and battery.
 - **Tasks.** From [Todoist](https://todoist.com) (today and overdue, synced with your phone), or a plain `tasks.txt` list.
 - **Next meeting.** From Google Calendar, or any calendar with an iCal address.
 - **World clocks.** Pick cities from a list. They show as a departures board on Terminal, or a compact pill on Pills.
 - **Pixel pet.** A small animated companion that reacts to your data, walks along the taskbar and sleeps at night.
+- **Notification summary (optional).** On the desktop, a local [Ollama](https://ollama.com) model sums up your unread notifications in one line. Nothing leaves the PC.
+- **Fits any screen.** Widget size follows Windows' display scaling, so a laptop at 150% gets bigger widgets. Or pick a size.
 - **Two themes.** *Pills*: dark capsules placed in nine spots around the screen. *Terminal*: a monospace console look that dims the wallpaper.
 - **Settings window.** Pick the theme, widgets and spots for the lock screen and the home screen separately, with a live preview.
 - **Fail-safe pipeline.** A widget whose source fails is hidden, never faked, and a bad run keeps the last good lock screen.
@@ -38,7 +41,7 @@
 
 - Windows 11 (Windows 10 may work but is untested)
 - Windows PowerShell 5.1 and Microsoft Edge, both built in
-- Optional: [Claude Code](https://claude.com/claude-code), the [Codex CLI](https://github.com/openai/codex), or the [GitHub CLI](https://cli.github.com) for automatic connections; a Todoist or Google Calendar account
+- Optional: [Claude Code](https://claude.com/claude-code), the [Codex CLI](https://github.com/openai/codex), or the [GitHub CLI](https://cli.github.com) for automatic connections; a Todoist, Google Calendar or Spotify account; [Ollama](https://ollama.com) for the notification summary
 
 Nothing else is installed. There is no Python, Node or .NET SDK at runtime.
 
@@ -93,16 +96,19 @@ Everything lives in `lockwidgets/settings.txt`. Each line is `name = value`, and
 | `github_repo` | `owner/name` | Repo for CI status |
 | `weather_lat`, `weather_lon` | numbers | Weather location |
 | `home_clock`, `world_clocks` | `Name\|Windows time zone\|CODE`, comma-separated | World clocks (the settings window picks them for you) |
-| `pet`, `pet_scale` | `nyx`, `byte`; `1`–`6` | Which pet, and its size |
+| `pet`, `pet_scale` | a folder name in `pets/`, e.g. `nyx`; `1`–`6` | Which pet, and its size |
 | `quiet_start`, `quiet_end` | `HH:mm` | Hours when the pet sleeps |
 | `desktop`, `desktop_pet` | `yes`, `no` | Live desktop widgets and pet |
+| `lock_live` | `off`, `3`, `5`, `7` | Redraw the lock screen every few seconds while locked (needs the desktop widgets running) |
+| `widget_size` | `auto`, `100`, `115`, `130` | Lock screen widget size; `auto` follows Windows display scaling |
+| `ollama_model` | an installed Ollama model, or blank | Desktop notification summary; blank turns it off |
 | `refresh_minutes` | number | How often the lock screen redraws |
 | `clock_box` | `left,top,right,bottom` in % | Area kept clear for the Windows clock |
 | `set_method` | `winrt`, `csp` | How the lock screen is set (`csp` needs admin) |
 
 Without Todoist, tasks go in `tasks.txt`, one per line. Prefix a finished task with `[x]`.
 
-Connect Todoist and Google Calendar under **Connections** in the settings window. For Todoist, paste your API token (Todoist › Settings › Integrations › Developer). For Google Calendar, paste the *Secret address in iCal format* (Google Calendar › Settings › your calendar › Integrate calendar).
+Connect Spotify, Todoist and Google Calendar under **Connections** in the settings window. For Spotify, create a free app on the [Spotify developer dashboard](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:8974/callback`, paste its Client ID and click *Sign in to Spotify* (no client secret is needed). For Todoist, paste your API token (Todoist › Settings › Integrations › Developer). For Google Calendar, paste the *Secret address in iCal format* (Google Calendar › Settings › your calendar › Integrate calendar).
 
 ## How it works
 
@@ -116,11 +122,13 @@ Scheduled task (every N min, at logon, on lock)
        5. setlock.ps1    set the PNG as the lock screen (WinRT LockScreen API)
 
 Desktop: app/desktop.ps1 (WPF), a transparent window behind all others, plus a tray icon
+Live lock screen: desktop.ps1 draws the same layout with WPF while locked and sets it (no Edge);
+  the scheduled task then only refreshes the data
 ```
 
 Each step reads the previous step's output, so you can run and check each one on its own.
 
-**Windows limits.** Third-party apps can only set a still image on the lock screen. That is why the lock screen redraws on a schedule and the live, clickable widgets are on the desktop. Windows always draws its own clock on the lock screen, so the layout keeps that area clear.
+**Windows limits.** Third-party apps can only set a still image on the lock screen. That is why the lock screen is a picture, redrawn on a schedule or every few seconds in live mode, and the clickable widgets are on the desktop. Windows always draws its own clock on the lock screen, so the layout keeps that area clear.
 
 ## Project layout
 
@@ -152,9 +160,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-settings-ui.ps1 
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-github.ps1      # token storage and GitHub collection
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-claude.ps1      # Claude Code status line hook
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-calendar.ps1    # calendar repeats, time zones, next event
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-spotify.ps1     # Spotify answers faked: song, time, cover, errors
 ```
 
-Screenshots are written to `output/`, which is git-ignored.
+Screenshots are written to `output/`, which is git-ignored. GitHub Actions runs every check on each push (`.github/workflows/checks.yml`).
 
 Contribution rules:
 
@@ -166,9 +175,10 @@ Contribution rules:
 
 ## Privacy and security
 
-- Everything runs locally. Network calls go only to the services you turn on: GitHub, Todoist, your calendar's address, Open-Meteo, BigDataCloud (only when you click *find my location*) and Google Fonts.
+- Everything runs locally. Network calls go only to the services you turn on: GitHub, Todoist, Spotify, your calendar's address, Open-Meteo, BigDataCloud (only when you click *find my location*) and Google Fonts.
 - **The GitHub token** comes from the GitHub CLI at each refresh, or is saved encrypted with Windows DPAPI in `github.dat`, readable only by your Windows account. It is never logged or written to `state.json` or a picture.
-- **The Todoist token and the calendar's secret address** are saved the same way, encrypted in `todoist.dat` and `calendar.dat`. Only the next three events are kept on disk, never the whole calendar.
+- **The Todoist token, the Spotify sign-in and the calendar's secret address** are saved the same way, encrypted in `todoist.dat`, `spotify.dat` and `calendar.dat`. Only the next three events are kept on disk, never the whole calendar. These files only work for the Windows account and PC that made them: connect again on another PC.
+- **The notification summary** is written by Ollama on this PC and shown only on the desktop. The lock screen shows notification counts and app names, never message text.
 - AI usage is read from local files (the Claude Code status line, the Codex CLI logs). No credentials are read.
 - `connect-claude.ps1` backs up Claude Code's `settings.json` before changing its status line, and `uninstall.bat` restores it.
 

@@ -780,7 +780,10 @@ function Build-Terminal($stage, $c, [double]$SH) {
         if (-not $rows.Count) { $rows = @(, @(@{ t = ''; color = '#F2F2F2'; w = 0 })) }
         $top += (TermList '$ notify' (T "$($st.notifications.unread) NEW" 16 '#F2F2F2' 'Normal' $TERM) $rows ([Math]::Min(460, $maxw)))
     }
-    if ($top.Count) { $p = Col $top 28; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Top'; $p.Margin = '80,56,0,0'; [void]$stage.Children.Add($p) }
+    # the lock picture keeps render.html's edges (72 px from the top, 80 from the bottom), so the live picture
+    # lines up with the Edge one; the home screen keeps its own tighter spacing
+    $edgeTop = 56; $edgeBottom = 64; if ($script:forLock) { $edgeTop = 72; $edgeBottom = 80 }
+    if ($top.Count) { $p = Col $top 28; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Top'; $p.Margin = "80,$edgeTop,0,0"; [void]$stage.Children.Add($p) }
 
     # right column, top right (home screen; the lock screen picture has no clock): dot clock and date, LLM rows, world board
     $cw = 600
@@ -829,11 +832,11 @@ function Build-Terminal($stage, $c, [double]$SH) {
         $clockItems = @($dots, $date)
         $script:live.clock = @{ time = $null; date = $date; dots = $dots; last = '' }
     }
-    $colTop = 56
+    $colTop = $edgeTop
     if ($script:forLock) {
         # the lock picture matches render.html: world board first, then LLM rows, wider and a little lower
         $colItems = @($clockItems) + @($colItems) + @($llmItems)
-        $cw = [Math]::Min(780, $SW - 80 - $c.r - 40); $colTop = 72
+        $cw = [Math]::Min(780, $SW - 80 - $c.r - 40)
         foreach ($el in $colItems) { if ($el -is [Windows.Controls.Grid]) { $el.Width = $cw } }
     } else { $colItems = @($clockItems) + @($llmItems) + @($colItems) }
     if ($colItems.Count) { $p = Col $colItems 18; $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Top'; $p.Margin = "0,$colTop,80,0"; $p.Width = $cw; [void]$stage.Children.Add($p) }
@@ -859,7 +862,7 @@ function Build-Terminal($stage, $c, [double]$SH) {
         $s = Row @((T 'STREAK' 20 '#39D353' 'Normal' $TERM), (Box $w 12 '#39D353'), (T "$($st.streak.days)D" 20 '#39D353' 'Normal' $TERM)) 14
         $s.Margin = '0,10,0,0'; $gh += $s
     }
-    if ($gh.Count) { $p = Col $gh 2; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Bottom'; $p.Margin = '80,0,0,64'; [void]$stage.Children.Add($p) }
+    if ($gh.Count) { $p = Col $gh 2; $p.HorizontalAlignment = 'Left'; $p.VerticalAlignment = 'Bottom'; $p.Margin = "80,0,0,$edgeBottom"; [void]$stage.Children.Add($p) }
 
     # bottom right: $ todoist (or $ tasks for tasks.txt), the top three with priority and due day
     if ((Test-Shown $script:S 'tasks') -and $st -and $st.tasks -and $null -ne $st.tasks.open) {
@@ -881,7 +884,7 @@ function Build-Terminal($stage, $c, [double]$SH) {
         $name = '$ tasks'; if ($tk.source -eq 'todoist') { $name = '$ todoist' }
         if ($rows.Count) { $p = TermList $name (Row $head 14) $rows 500 }
         else { $p = Row (@((T $name 16 '#8A8A93' 'Normal' $TERM)) + $head) 14 }
-        $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Bottom'; $p.Margin = '0,0,80,64'; [void]$stage.Children.Add($p)
+        $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Bottom'; $p.Margin = "0,0,80,$edgeBottom"; [void]$stage.Children.Add($p)
     }
 
 }
