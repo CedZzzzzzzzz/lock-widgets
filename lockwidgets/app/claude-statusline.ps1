@@ -11,6 +11,11 @@ $raw = [Console]::In.ReadToEnd()
 try {
     $j = $raw | ConvertFrom-Json
     $rl = $j.rate_limits
+    # Proof of life for the settings window: when Claude Code last called us and whether usage came with it
+    $seenDir = Join-Path $root 'output'
+    if (-not (Test-Path $seenDir)) { New-Item -ItemType Directory -Force $seenDir | Out-Null }
+    $seen = [ordered]@{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); usage = [bool]($rl -and ($rl.five_hour -or $rl.seven_day)); version = [string]$j.version }
+    [IO.File]::WriteAllText((Join-Path $seenDir 'claude_seen.json'), ($seen | ConvertTo-Json), $Utf8)
     if ($rl -and ($rl.five_hour -or $rl.seven_day)) {
         $o = [ordered]@{ at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
         foreach ($w in 'five_hour', 'seven_day') {

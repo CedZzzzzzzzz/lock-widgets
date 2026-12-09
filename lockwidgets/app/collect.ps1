@@ -28,6 +28,7 @@ if (-not $TodoistPath) { $TodoistPath = Join-Path $Root 'todoist.dat' }
 if (-not $CalendarPath) { $CalendarPath = Join-Path $Root 'calendar.dat' }
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Utf8 = New-Object Text.UTF8Encoding $false
+if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force $OutDir | Out-Null }   # sources write their caches here
 
 function Write-LwLog([string]$msg) {
     try {
@@ -277,7 +278,6 @@ if (Test-Path $CalendarPath) {
                 $evs += $e
                 $t = $e.start.AddSeconds(1); if ($e.end -gt $t) { $t = $e.end }
             }
-            if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force $OutDir | Out-Null }
             [IO.File]::WriteAllText($cachePath, ([ordered]@{ fetched = $now.ToString('s', $Inv); events = $list } | ConvertTo-Json -Depth 4), $Utf8)
         }
         if (-not $evs.Count) { return $null }
@@ -443,7 +443,7 @@ $media = Get-Source 'media' {
     if (-not $m) { return $null }
     # ?t= so Edge does not reuse a cached cover from an earlier track
     $art = $null; if ($m.art_file) { $art = (ConvertTo-FileUri $m.art_file) + '?t=' + $now.Ticks }
-    [ordered]@{ title = $m.title; artist = $m.artist; album = $m.album; state = $m.state; source = $m.source; position_s = $m.position_s; duration_s = $m.duration_s; art = $art }
+    [ordered]@{ title = $m.title; artist = $m.artist; album = $m.album; state = $m.state; source = $m.source; brand = $m.brand; position_s = $m.position_s; duration_s = $m.duration_s; art = $art }
 }
 
 # ---------- world clock ----------
@@ -491,6 +491,35 @@ $notifications = Get-Source 'notifications' {
     if ($total -le 0) { return $null }
     $src = $null; if ($apps.Count) { $src = (@($apps | Select-Object -First 3 | ForEach-Object { $_.name }) -join ', ') }
     [ordered]@{ unread = $total; sources = $src; apps = $apps }
+}
+
+# One-line summary of those notifications from the local Ollama (ollama_model; blank = off). Desktop list only:
+# the lock screen never shows it. Reused while the notifications are the same, so Ollama runs only on a change.
+if ($notifications -and ([string]$S.ollama_model).Trim()) {
+    $lines = @(foreach ($a in $notifications.apps) {
+        $its = @($a.items | Where-Object { $_ })
+        if ($its.Count) { foreach ($x in $its) { "$($a.name): $($x.title) - $($x.text)" } } else { "$($a.name): $($a.count) unread" }
+    })
+    $sha = [Security.Cryptography.SHA1]::Create()   # a fingerprint, so state.json does not keep the messages twice
+    $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n") + '|' + ([string]$S.ollama_model).Trim()))) -replace '-', ''
+    $old = $null; if ($previous -and $previous.notifications) { $old = $previous.notifications }
+    if ($old -and $old.summary_key -eq $key -and $old.summary) { $notifications.summary = [string]$old.summary }
+    else {
+        $notifications.summary = $null
+        try {
+            # shortcut: Ollama's default local address only; add an ollama_url setting if it ever runs elsewhere
+            $body = @{ model = ([string]$S.ollama_model).Trim(); stream = $false; options = @{ temperature = 0.2; num_predict = 40 }
+                prompt = "Summarize these unread notifications in one line under 12 words, no quotes:`n" + ($lines -join "`n") } | ConvertTo-Json
+            $r = Invoke-RestMethod 'http://localhost:11434/api/generate' -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 10
+            $t = (([string]$r.response).Trim() -split "`n")[0].Trim().Trim('"', "'")
+            if ($t.Length -gt 120) { $t = $t.Substring(0, 120) }
+            if ($t) { $notifications.summary = $t }
+        } catch {
+            # Ollama not running: no summary, and no log line every refresh
+            if ($_.Exception -isnot [Net.WebException] -or $_.Exception.Status -ne 'ConnectFailure') { Write-LwLog "ollama: $($_.Exception.Message)" }
+        }
+    }
+    if ($notifications.summary) { $notifications.summary_key = $key }
 }
 
 # ---------- show = ... (drop what the owner hid, so layout and pet zones match what is drawn) ----------
@@ -553,7 +582,6 @@ $state = [ordered]@{
     place         = $place
 }
 
-if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force $OutDir | Out-Null }
 $json = $state | ConvertTo-Json -Depth 8
 $tmp = Join-Path $OutDir 'state.json.tmp'
 [IO.File]::WriteAllText($tmp, $json, $Utf8)

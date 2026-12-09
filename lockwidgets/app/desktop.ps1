@@ -5,6 +5,8 @@
 #    weather, tasks...) every 2 minutes into output\desktop, and at once when settings.txt or tasks.txt change.
 #  - Tray icon: Settings, hide/show widgets, hide/show pet, refresh, quit.
 # Settings: desktop = yes|no (widgets), desktop_pet = yes|no. Both no: the app quits.
+# Live lock screen (lock_live = 3, 5 or 7): while the PC is locked and the screen is on, the lock screen
+#   design is drawn here every few seconds and set as the lock picture, without Edge (see Save-LockShot).
 # -SelfTest -StatePath <state.json> -Shot <png>: draw once off screen with that data, save pictures, exit.
 # Must run with -STA. PowerShell 5.1 compatible.
 param([string]$Root = '', [switch]$SelfTest, [string]$StatePath = '', [string]$Shot = '', [string]$Theme = '')
@@ -67,6 +69,26 @@ public static class LwWin {
         RECT r; if (!GetWindowRect(t, out r) || r.T <= 0 || r.T >= screenH) return 0;   // top-docked or fully off screen
         int px = screenH - r.T; if (px < 8) return 0;   // the 2 px strip a hidden taskbar leaves
         return (double)px / screenH;
+    }
+}
+'@
+# Tells whether the screen is on: Windows reports it to a hidden window (GUID_CONSOLE_DISPLAY_STATE).
+Add-Type -ReferencedAssemblies System.Windows.Forms @'
+using System; using System.Runtime.InteropServices; using System.Windows.Forms;
+public class LwPower : NativeWindow {
+    [DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int flags);
+    public static bool DisplayOn = true;
+    static LwPower inst;
+    public static void Start() {
+        if (inst != null) return;
+        inst = new LwPower(); inst.CreateHandle(new CreateParams());
+        Guid g = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
+        RegisterPowerSettingNotification(inst.Handle, ref g, 0);
+    }
+    protected override void WndProc(ref Message m) {
+        // WM_POWERBROADCAST / PBT_POWERSETTINGCHANGE: data is 0 off, 1 on, 2 dimmed
+        if (m.Msg == 0x218 && m.WParam.ToInt64() == 0x8013) DisplayOn = Marshal.ReadInt32(m.LParam, 20) != 0;
+        base.WndProc(ref m);
     }
 }
 '@
@@ -161,6 +183,10 @@ function Get-Picture([string]$path, [string]$key, [int]$width = 160) {
     }
     $script:artCache[$k]
 }
+$BRAND_MARKS = @{
+    youtube = 'F0 M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z'
+    tiktok = 'M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z'
+}
 function ArtTile($m, [double]$px, [double]$radius, [double]$opacity = 1) {
     $r = New-Object Windows.Shapes.Rectangle; $r.Width = $px; $r.Height = $px; $r.RadiusX = $radius; $r.RadiusY = $radius; $r.Opacity = $opacity
     $pic = Get-Picture $m.art_file "$($m.title)|$($m.artist)"
@@ -169,11 +195,20 @@ function ArtTile($m, [double]$px, [double]$radius, [double]$opacity = 1) {
     $r.Fill = (B '#2A2A33')
     $g = New-Object Windows.Controls.Grid; $g.Width = $px; $g.Height = $px; $g.VerticalAlignment = 'Center'; $g.Opacity = $opacity; $r.Opacity = 1
     [void]$g.Children.Add($r)
-    $note = Glyph 'M10 3v10.55A4 4 0 1 0 12 17V7h5V3z' ($px * 0.55) '#A3A3AC'
+    # the app's logo when known (marks from Simple Icons, CC0), else a music note
+    $lp = $px * 0.55
+    $note = switch ([string]$m.brand) {
+        'spotify' { SpotifyIcon $lp }
+        'youtube' { Glyph $BRAND_MARKS.youtube $lp '#FF0033' }
+        'tiktok' { Glyph $BRAND_MARKS.tiktok ($px * 0.5) '#F2F2F2' }
+        default { Glyph 'M10 3v10.55A4 4 0 1 0 12 17V7h5V3z' $lp '#A3A3AC' }
+    }
     $note.HorizontalAlignment = 'Center'; $note.VerticalAlignment = 'Center'; [void]$g.Children.Add($note)
     $g
 }
 function MeterColor([double]$pct, [string]$normal) { if ($pct -ge 90) { $RED } elseif ($pct -ge 75) { $AMBER } else { $normal } }
+# The lock picture never draws a clock unless draw_clock = yes (Windows draws its own); the desktop follows show.
+function Test-Clock { if ($script:forLock) { Get-SettingBool $script:S.draw_clock $false } else { Test-Shown $script:S 'clock' } }
 function MmSs([double]$s, [bool]$pad = $false) {
     $s = [Math]::Max(0, [Math]::Round($s)); $m = [Math]::Floor($s / 60); $r = $s % 60
     $ms = "$m"; if ($pad -and $m -lt 10) { $ms = "0$m" }
@@ -282,10 +317,11 @@ $script:mediaSoon.Interval = [TimeSpan]::FromMilliseconds(300)
 $script:mediaSoon.Add_Tick({ $script:mediaSoon.Stop(); try { Update-Media; Build-All } catch { } })
 function Send-Media([string]$what) {
     $s = $null; $win = $null; if ($script:media) { $s = $script:media.session; $win = $script:media.window }
-    if (-not $s -and -not $win) { return }
+    if (-not $script:media) { return }
     try {
         if ($s) { switch ($what) { 'toggle' { [void]$s.TryTogglePlayPauseAsync() } 'next' { [void]$s.TrySkipNextAsync() } 'prev' { [void]$s.TrySkipPreviousAsync() } } }
-        else { [LwAudio]::AppCommand([long]$win, @{ toggle = 14; next = 11; prev = 12 }[$what]) }   # Spotify not on Windows' media feed
+        elseif ($win) { [LwAudio]::AppCommand([long]$win, @{ toggle = 14; next = 11; prev = 12 }[$what]) }   # Spotify not on Windows' media feed
+        else { [LwAudio]::MediaKey(@{ toggle = 0xB3; next = 0xB0; prev = 0xB1 }[$what]) }   # browser tab: press the media key
     } catch { Write-DeskLog "music button failed: $($_.Exception.Message)" }
     $script:mediaSoon.Stop(); $script:mediaSoon.Start()   # show the new state shortly
 }
@@ -302,8 +338,7 @@ function New-MediaButton($content, [string]$what) {
     $b
 }
 function New-MediaControls([string]$look, [double]$size = 16) {
-    # read from a browser window title: no media session or player window, so nothing the buttons could control
-    if (-not $script:media.session -and -not $script:media.window -and $script:media.title_only) { return (New-Object Windows.Controls.Border) }
+    if ($script:forLock) { return $null }   # a picture has no buttons
     $playing = $script:media.state -eq 'playing'
     $mid = 'M8 5v14l11-7z'; if ($playing) { $mid = 'M6 5h4v14H6zM14 5h4v14h-4z' }
     $side = '#A3A3AC'; $main = '#F2F2F2'; $gap = 4
@@ -384,7 +419,7 @@ function New-MusicPills([string]$style, [double]$titleMax = 220, [double]$artist
         }
         $b = New-Object Windows.Controls.Border
         $b.Width = 380; $b.Padding = 18; $b.CornerRadius = 20; $b.Background = (B '#17171C'); $b.BorderBrush = (B '#1AFFFFFF'); $b.BorderThickness = 1
-        $ctl = New-MediaControls 'pills' 20; $ctl.HorizontalAlignment = 'Center'; $items += $ctl
+        $ctl = New-MediaControls 'pills' 20; if ($ctl) { $ctl.HorizontalAlignment = 'Center'; $items += $ctl }
         $b.Child = (Col $items 14)
         $script:live.music = $l
         return $b
@@ -481,7 +516,7 @@ function Build-Pills($stage, $c, [double]$SH) {
     }
 
     # top-middle sits above the clock: only the one-line pill fits there, unless the clock is turned off
-    $cardFits = $place['music'] -ne 'top-middle' -or -not (Test-Shown $script:S 'clock')
+    $cardFits = $place['music'] -ne 'top-middle' -or -not (Test-Clock)
     if ($script:media) { $mp = New-MusicPills $(if ((@('card', 'block') -contains [string]$script:S.music_style) -and $cardFits) { 'card' } else { 'pill' }); $mp.Tag = 'music'; Put 'music' $mp }
     if ($st -and $st.weather -and $null -ne $st.weather.temp_c) {
         $w = $st.weather; $lbl = [string]$w.label
@@ -501,7 +536,8 @@ function Build-Pills($stage, $c, [double]$SH) {
             $np.Add_MouseLeftButtonUp({ $script:notifOpen = -not $script:notifOpen; Build-All })
         }
         if ($script:notifOpen -and $apps.Count) {
-            $col = Col (@($np) + @(foreach ($a in $apps) {
+            $sum = @(); if ($n.summary) { $sum = @(Pill @((Clip (T ([string]$n.summary) 13 '#F2F2F2' 'Normal') 420))) }   # from the local Ollama
+            $col = Col (@($np) + $sum + @(foreach ($a in $apps) {
                 $lines = @(Row @((T ([string]$a.name) 13 '#F2F2F2' 'SemiBold'), (T "$($a.count)" 13 '#A3A3AC' 'Medium' $MONO)) 8)
                 foreach ($x in @($a.items | Where-Object { $_ })) {
                     $msg = [string]$x.title; if ($x.text) { $msg += " $MID $($x.text)" }
@@ -645,7 +681,7 @@ function Build-Pills($stage, $c, [double]$SH) {
     foreach ($p in $spots.Values) { [void]$stage.Children.Add($p) }
 
     # Clock: where Windows draws it on the lock screen
-    if (Test-Shown $script:S 'clock') {
+    if (Test-Clock) {
         $time = T '' 148 '#FFFFFF' 'SemiBold' $DISPLAY; $time.HorizontalAlignment = 'Center'; $time.LineStackingStrategy = 'BlockLineHeight'; $time.LineHeight = 160
         $date = T '' 26 '#FFFFFF' 'Medium' $SANS; $date.HorizontalAlignment = 'Center'
         foreach ($t in $time, $date) { $fx = New-Object Windows.Media.Effects.DropShadowEffect; $fx.BlurRadius = 24; $fx.ShadowDepth = 1; $fx.Opacity = 0.55; $fx.Color = [Windows.Media.Colors]::Black; $t.Effect = $fx }
@@ -691,7 +727,7 @@ function New-DotText([string]$text, [double]$cell = 18, [string]$color = '#F2F2F
 }
 # Small Terminal list: a header row (left text, right element) then rows of cells @(@{ t; color; w (0 = fill); right }).
 function TermList([string]$head, $headRight, $rows, [double]$width) {
-    $g = New-Object Windows.Controls.Grid; $g.Width = $width
+    $g = New-Object Windows.Controls.Grid; $g.Width = $width; $g.HorizontalAlignment = 'Left'   # not centered in a wider column
     $cols = $rows[0]
     foreach ($cell in $cols) { $cd = New-Object Windows.Controls.ColumnDefinition; if ($cell.w -gt 0) { $cd.Width = $cell.w } elseif ($cell.w -lt 0) { $cd.Width = 'Auto' }; $g.ColumnDefinitions.Add($cd) }
     $g.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition))
@@ -787,14 +823,20 @@ function Build-Terminal($stage, $c, [double]$SH) {
         }
     }
     $clockItems = @()
-    if (Test-Shown $script:S 'clock') {
+    if (Test-Clock) {
         $dots = New-Object Windows.Controls.Border; $dots.HorizontalAlignment = 'Right'
         $date = T '' 26 '#F2F2F2' 'Normal' $TERM; $date.HorizontalAlignment = 'Right'; $date.Margin = '0,6,0,8'
         $clockItems = @($dots, $date)
         $script:live.clock = @{ time = $null; date = $date; dots = $dots; last = '' }
     }
-    $colItems = @($clockItems) + @($llmItems) + @($colItems)
-    if ($colItems.Count) { $p = Col $colItems 18; $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Top'; $p.Margin = '0,56,80,0'; $p.Width = $cw; [void]$stage.Children.Add($p) }
+    $colTop = 56
+    if ($script:forLock) {
+        # the lock picture matches render.html: world board first, then LLM rows, wider and a little lower
+        $colItems = @($clockItems) + @($colItems) + @($llmItems)
+        $cw = [Math]::Min(780, $SW - 80 - $c.r - 40); $colTop = 72
+        foreach ($el in $colItems) { if ($el -is [Windows.Controls.Grid]) { $el.Width = $cw } }
+    } else { $colItems = @($clockItems) + @($llmItems) + @($colItems) }
+    if ($colItems.Count) { $p = Col $colItems 18; $p.HorizontalAlignment = 'Right'; $p.VerticalAlignment = 'Top'; $p.Margin = "0,$colTop,80,0"; $p.Width = $cw; [void]$stage.Children.Add($p) }
 
     # bottom left: gh status and streak
     $gh = @()
@@ -872,18 +914,22 @@ function Build-All {
     $stage.Children.Clear()
     $script:live = @{}
     if (-not (Get-SettingBool $script:S.desktop $true)) { return }
+    Build-Stage $stage $SH
+    Update-Live
+}
+# Draws the widgets of $script:S's theme onto an empty grid $stg that is 1920 wide and $H tall.
+function Build-Stage($stg, [double]$H) {
     $b = $script:S.clock_box; $cb = @(([string]$b) -split ',' | ForEach-Object { Get-SettingNumber $_ -1 })
     if ($cb.Count -ne 4) { $cb = @(38, 9, 62, 29) }
-    $c = @{ l = $cb[0] * $SW / 100; t = $cb[1] * $SH / 100; r = $cb[2] * $SW / 100; b = $cb[3] * $SH / 100 }
+    $c = @{ l = $cb[0] * $SW / 100; t = $cb[1] * $H / 100; r = $cb[2] * $SW / 100; b = $cb[3] * $H / 100 }
     $look = [string]$script:S.theme; if ($Theme) { $look = $Theme }   # not $theme: PowerShell names ignore case
     try {
         if ($look -eq 'terminal') {
-            Build-Terminal $stage $c $SH
+            Build-Terminal $stg $c $H
             # no dark card behind Terminal text, so give it a soft shadow to read on any desktop picture
-            foreach ($el in $stage.Children) { $fx = New-Object Windows.Media.Effects.DropShadowEffect; $fx.BlurRadius = 10; $fx.ShadowDepth = 0; $fx.Opacity = 0.9; $fx.Color = [Windows.Media.Colors]::Black; $el.Effect = $fx }
-        } else { Build-Pills $stage $c $SH }
+            foreach ($el in $stg.Children) { $fx = New-Object Windows.Media.Effects.DropShadowEffect; $fx.BlurRadius = 10; $fx.ShadowDepth = 0; $fx.Opacity = 0.9; $fx.Color = [Windows.Media.Colors]::Black; $el.Effect = $fx }
+        } else { Build-Pills $stg $c $H }
     } catch { Write-DeskLog "drawing failed: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)" }
-    Update-Live
 }
 function Update-Live {
     $now = Get-Date
@@ -1064,13 +1110,127 @@ function Stop-App {
     [Windows.Application]::Current.Shutdown()
 }
 
+# ---------- live lock screen ----------
+# The lock picture from the lock settings and output\state.json (update.ps1 -DataOnly keeps it fresh while
+# locked), drawn with the same builders as the desktop. Saved as output\lock_<time>.png like render.ps1,
+# skipped when it is the same as the last one. -OutFile: save there only, never set the lock screen (tests).
+$script:forLock = $false
+$script:lockHash = ''
+$script:lockWall = @{ key = ''; brush = $null }
+function Save-LockShot([string]$statePath, [string]$OutFile = '') {
+    if (-not (Test-Path $statePath)) { return }
+    $L = Read-Settings $settingsPath
+    $lst = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
+    $wPx = 1920; $hPx = 1080; if ($lst.screen -and $lst.screen.w -gt 0 -and $lst.screen.h -gt 0) { $wPx = [int]$lst.screen.w; $hPx = [int]$lst.screen.h }
+    $LH = [Math]::Round($SW * $hPx / $wPx)   # logical height (PowerShell names ignore case: keep it apart from the pixel sizes)
+    $terminal = [string]$L.theme -eq 'terminal'; if ($Theme) { $terminal = $Theme -eq 'terminal' }
+
+    $outer = New-Object Windows.Controls.Grid; $outer.Width = $SW; $outer.Height = $LH; $outer.Background = [Windows.Media.Brushes]::Black
+    $wp = [string]$lst.wallpaper
+    if ($wp) {
+        if ($script:lockWall.key -ne "$wp|$wPx") {   # decode the wallpaper once, not every few seconds
+            $script:lockWall = @{ key = "$wp|$wPx"; brush = $null }
+            try {
+                $bi = New-Object Windows.Media.Imaging.BitmapImage
+                $bi.BeginInit(); $bi.CacheOption = 'OnLoad'; $bi.DecodePixelWidth = $wPx; $bi.UriSource = New-Object Uri $wp; $bi.EndInit(); $bi.Freeze()
+                $ib = New-Object Windows.Media.ImageBrush $bi; $ib.Stretch = 'UniformToFill'; $ib.Freeze(); $script:lockWall.brush = $ib
+            } catch { Write-DeskLog "lock wallpaper: $($_.Exception.Message)" }
+        }
+        if ($script:lockWall.brush) { $outer.Background = $script:lockWall.brush }
+    }
+    if ($terminal) { $dim = New-Object Windows.Shapes.Rectangle; $dim.Fill = [Windows.Media.Brushes]::Black; $dim.Opacity = 0.68; [void]$outer.Children.Add($dim) }   # brightness(.32) in render.html
+    $g = New-Object Windows.Controls.Grid; $g.Width = $SW; $g.Height = $LH; [void]$outer.Children.Add($g)
+
+    # draw with the lock settings and data, then put the desktop's own back
+    $keep = @{ S = $script:S; state = $script:state; media = $script:media; sys = $script:sys; live = $script:live; w = $script:worldOpen; t = $script:tasksOpen; n = $script:notifOpen }
+    try {
+        $script:forLock = $true; $script:S = $L; $script:state = $lst; $script:live = @{}
+        $script:worldOpen = $false; $script:tasksOpen = $false; $script:notifOpen = $false
+        if (-not (Test-Shown $L 'music')) { $script:media = $null }
+        elseif (-not $script:media -and $lst.media) {
+            $at = Get-Date; try { $at = [datetime]$lst.updated_at } catch { }
+            $m = $lst.media; $script:media = @{ title = $m.title; artist = $m.artist; album = $m.album; state = $m.state; source = $m.source; brand = $m.brand; position_s = $m.position_s; duration_s = $m.duration_s; art_file = $null; at = $at }
+        }
+        # CPU, memory, battery: the live values (5 s old at most) when the desktop reads them, else state.json's
+        $ls = $keep.sys; if (-not $ls -or $ls.Count -eq 0) { $ls = @{}; if ($lst.system) { $ls = @{ cpu = $lst.system.cpu; mem = $lst.system.mem; battery = $lst.system.battery } } }
+        $script:sys = @{}
+        if (Test-Shown $L 'system') { $script:sys.cpu = $ls.cpu; $script:sys.mem = $ls.mem }
+        if (Test-Shown $L 'battery') { $script:sys.battery = $ls.battery }
+        Build-Stage $g $LH
+        Update-Live
+    } finally {
+        $script:forLock = $false; $script:S = $keep.S; $script:state = $keep.state; $script:media = $keep.media; $script:sys = $keep.sys; $script:live = $keep.live
+        $script:worldOpen = $keep.w; $script:tasksOpen = $keep.t; $script:notifOpen = $keep.n
+    }
+    try { Add-LockPet $outer $lst $LH } catch { Write-DeskLog "lock pet: $($_.Exception.Message)" }
+
+    $outer.Measure([Windows.Size]::new($SW, $LH)); $outer.Arrange([Windows.Rect]::new(0, 0, $SW, $LH)); $outer.UpdateLayout()
+    $dpi = 96.0 * $wPx / $SW
+    $bmp = New-Object Windows.Media.Imaging.RenderTargetBitmap $wPx, $hPx, $dpi, $dpi, ([Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($outer)
+    $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $ms = New-Object IO.MemoryStream; $enc.Save($ms); $bytes = $ms.ToArray(); $ms.Dispose()
+    if ($OutFile) { [IO.File]::WriteAllBytes($OutFile, $bytes); return }
+
+    $hash = [BitConverter]::ToString([Security.Cryptography.SHA1]::Create().ComputeHash($bytes))
+    if ($hash -eq $script:lockHash) { return }   # same picture: no disk write
+    $outDir = Split-Path -Parent $statePath
+    $png = Join-Path $outDir ('lock_' + (Get-Date).ToString('yyyyMMdd-HHmmss-fff', $Inv) + '.png')
+    [IO.File]::WriteAllBytes($png, $bytes)
+    & (Join-Path $PSScriptRoot 'setlock.ps1') -Png $png -Method winrt
+    $script:lockHash = $hash
+    Get-ChildItem -Path $outDir -Filter 'lock_*.png' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 3 |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
+}
+# The pet as pet.ps1 placed it in state.json (same anchor maths as renderPet in render.html).
+# shortcut: no outline, Terminal amber tint, mark or speech bubble; port them from renderPet if the owner misses them
+function Add-LockPet($outer, $lst, [double]$H) {
+    $p = $lst.pet; if (-not $p -or -not $p.sprite -or -not $p.config) { return }
+    $cfg = $p.config; $s8 = $cfg.states.([string]$p.state); if (-not $s8) { return }
+    $fw = [int]$cfg.frame_size[0]; $fh = [int]$cfg.frame_size[1]
+    $an = @(($fw / 2), ($fh - 1)); if ($cfg.anchor) { $an = @([double]$cfg.anchor[0], [double]$cfg.anchor[1]) }
+    $s = [double]$p.scale; if ($s -le 0) { $s = 3 }
+    $frame = [Math]::Max(0, [Math]::Min([int]$s8.frames - 1, [int]$p.frame))
+    $left = [string]$p.facing -eq 'left'
+    $anX = $an[0]; if ($left) { $anX = $fw - 1 - $an[0] }
+    $x0 = [Math]::Round([double]$p.x_pct * $SW / 100 - ($anX + 0.5) * $s); $y0 = [Math]::Round([double]$p.y_pct * $H / 100 - ($an[1] + 1) * $s)
+    $bi = New-Object Windows.Media.Imaging.BitmapImage
+    $bi.BeginInit(); $bi.CacheOption = 'OnLoad'; $bi.UriSource = New-Object Uri ([string]$p.sprite); $bi.EndInit()
+    $img = New-Object Windows.Controls.Image; $img.Source = New-Object Windows.Media.Imaging.CroppedBitmap $bi, (New-Object Windows.Int32Rect ($frame * $fw), 0, $fw, $fh)
+    $img.Width = $fw * $s; $img.Height = $fh * $s; $img.Stretch = 'Fill'; $img.HorizontalAlignment = 'Left'; $img.VerticalAlignment = 'Top'; $img.Margin = "$x0,$y0,0,0"
+    [Windows.Media.RenderOptions]::SetBitmapScalingMode($img, 'NearestNeighbor')
+    if ($left) { $img.RenderTransformOrigin = '0.5,0.5'; $img.RenderTransform = New-Object Windows.Media.ScaleTransform -1, 1 }
+    [void]$outer.Children.Add($img)
+}
+# Once a second: while lock_live is on, the PC is locked and the screen is on, a new picture every lock_live seconds,
+# and fresh data (update.ps1 -DataOnly) every 2 minutes. LogonUI runs only while the lock screen is up.
+$script:lockLastShot = [DateTime]::MinValue; $script:lockLastFeed = [DateTime]::MinValue; $script:lockFeed = $null; $script:lockCspLogged = $false
+function Step-LockLive {
+    $n = [int](Get-SettingNumber $script:S.lock_live 0)
+    if (@(3, 5, 7) -notcontains $n) { return }
+    if (-not (Get-Process LogonUI -ErrorAction SilentlyContinue)) { $script:lockLastFeed = [DateTime]::MinValue; return }   # unlocked: fresh data at the next lock
+    if (-not [LwPower]::DisplayOn) { return }
+    if ([string]$script:S.set_method -eq 'csp') {   # csp needs admin; this app runs without it
+        if (-not $script:lockCspLogged) { $script:lockCspLogged = $true; Write-DeskLog 'live lock screen needs set_method = winrt' }
+        return
+    }
+    $now = Get-Date
+    if (($now - $script:lockLastFeed).TotalMinutes -ge 2 -and -not ($script:lockFeed -and -not $script:lockFeed.HasExited)) {
+        $script:lockFeed = Start-LwHidden @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'update.ps1')`"", '-DataOnly')
+        $script:lockLastFeed = $now
+    }
+    if (($now - $script:lockLastShot).TotalSeconds -lt $n - 0.5) { return }
+    $script:lockLastShot = $now
+    Save-LockShot (Join-Path $Root 'output\state.json')
+}
+
 # ---------- self test: pictures for checks ----------
 
 if ($SelfTest) {
     Read-State
     if ($script:state -and $script:state.media) {
         $m = $script:state.media
-        $script:media = @{ title = $m.title; artist = $m.artist; album = $m.album; state = $m.state; source = $m.source; position_s = $m.position_s; duration_s = $m.duration_s; art_file = $null; at = Get-Date }
+        $script:media = @{ title = $m.title; artist = $m.artist; album = $m.album; state = $m.state; source = $m.source; brand = $m.brand; position_s = $m.position_s; duration_s = $m.duration_s; art_file = $null; at = Get-Date }
     }
     if ($script:state -and $script:state.system) { $script:sys = @{ cpu = $script:state.system.cpu; mem = $script:state.system.mem; battery = $script:state.system.battery } }
     $wall = Join-Path $Root ([string]$script:S.wallpaper)
@@ -1094,6 +1254,7 @@ if ($SelfTest) {
         $enc = New-Object Windows.Media.Imaging.PngBitmapEncoder; $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($pb))
         $fs = [IO.File]::Create(($Shot -replace '\.png$', '-pet.png')); try { $enc.Save($fs) } finally { $fs.Dispose() }
     }
+    Save-LockShot $StatePath ($Shot -replace '\.png$', '-lock.png')
     return
 }
 
@@ -1170,6 +1331,9 @@ $petTimer.Add_Tick({ try { Step-Pet } catch { Write-OnceLog 'pet' $_ } })
 # the taskbar, ten times a second: an auto-hide taskbar slides in about a fifth of a second
 $barTimer = New-Object Windows.Threading.DispatcherTimer; $barTimer.Interval = [TimeSpan]::FromMilliseconds(100)
 $barTimer.Add_Tick({ try { Update-Taskbar } catch { Write-OnceLog 'taskbar' $_ } })
-$every1.Start(); $every5.Start(); $barTimer.Start(); $petTimer.Start()   # the pet tick skips while there is no pet
+$lockTimer = New-Object Windows.Threading.DispatcherTimer; $lockTimer.Interval = [TimeSpan]::FromSeconds(1)
+$lockTimer.Add_Tick({ try { Step-LockLive } catch { Write-OnceLog 'live lock' $_ } })
+try { [LwPower]::Start() } catch { Write-DeskLog "display listener: $($_.Exception.Message)" }   # without it, assume the screen is on
+$every1.Start(); $every5.Start(); $barTimer.Start(); $petTimer.Start(); $lockTimer.Start()   # the pet tick skips while there is no pet
 Write-DeskLog 'started'
 [void]$app.Run()

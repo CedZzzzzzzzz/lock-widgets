@@ -12,12 +12,15 @@ try {
     [IO.File]::WriteAllText($state, $json, (New-Object Text.UTF8Encoding $false))
     foreach ($theme in 'pills', 'terminal') {
         $shot = Join-Path $root "output\desktop-$theme.png"
-        Remove-Item $shot, ($shot -replace '\.png$', '-pet.png') -ErrorAction SilentlyContinue
+        Remove-Item $shot, ($shot -replace '\.png$', '-pet.png'), ($shot -replace '\.png$', '-lock.png') -ErrorAction SilentlyContinue
         $err = Join-Path $tmp "$theme.err"
         $p = Start-Process powershell.exe -Wait -PassThru -NoNewWindow -RedirectStandardError $err -ArgumentList @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'app\desktop.ps1')`"", '-SelfTest', '-Theme', $theme, '-StatePath', "`"$state`"", '-Shot', "`"$shot`"")
         $e = ''; if (Test-Path $err) { $e = [IO.File]::ReadAllText($err).Trim() }
         $ok = $p.ExitCode -eq 0 -and -not $e -and (Test-Path $shot) -and (Get-Item $shot).Length -gt 100KB -and (Test-Path ($shot -replace '\.png$', '-pet.png'))
         if ($ok) { Write-Host "ok   desktop $theme" } else { Write-Host "FAIL desktop $theme (exit $($p.ExitCode)) $e"; $failed++ }
+        # the live lock screen picture (lock settings, no clock, no Edge), from the same run
+        $lock = $shot -replace '\.png$', '-lock.png'
+        if ((Test-Path $lock) -and (Get-Item $lock).Length -gt 20KB) { Write-Host "ok   live lock picture $theme" } else { Write-Host "FAIL live lock picture $theme"; $failed++ }
     }
 
     # ticking off a tasks.txt task: the desktop's own code, on a copy of the file

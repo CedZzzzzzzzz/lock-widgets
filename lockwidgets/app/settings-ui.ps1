@@ -63,7 +63,7 @@ $xaml = @'
           <TextBlock Style="{StaticResource H}" Text="Look"/>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
             <TextBlock Text="Theme" VerticalAlignment="Center"/>
             <ComboBox x:Name="ThemeBox" Grid.Column="1" Margin="0,0,0,8"><ComboBoxItem Content="Pills (dark capsules)"/><ComboBoxItem Content="Terminal (dark screen, mono text)"/></ComboBox>
             <TextBlock x:Name="LayoutLabel" Grid.Row="1" Text="Layout" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -73,6 +73,8 @@ $xaml = @'
             </StackPanel>
             <TextBlock Grid.Row="2" Text="Music widget" VerticalAlignment="Center"/>
             <ComboBox x:Name="MusicBox" Grid.Row="2" Grid.Column="1"><ComboBoxItem Content="Compact (one line)"/><ComboBoxItem Content="Large (cover, progress bar)"/></ComboBox>
+            <TextBlock Grid.Row="3" Text="Live lock screen" VerticalAlignment="Center" Margin="0,8,0,0"/>
+            <ComboBox x:Name="LockLiveBox" Grid.Row="3" Grid.Column="1" Margin="0,8,0,0" ToolTip="While the PC is locked and the screen is on, the lock screen is redrawn this often. Needs the desktop widgets app running."><ComboBoxItem Content="Off (every few minutes)"/><ComboBoxItem Content="Every 3 seconds"/><ComboBoxItem Content="Every 5 seconds"/><ComboBoxItem Content="Every 7 seconds"/></ComboBox>
           </Grid>
         </StackPanel></Border>
 
@@ -131,6 +133,18 @@ $xaml = @'
             <TextBlock DockPanel.Dock="Left" Text="Repository for CI status" Width="170" VerticalAlignment="Center" Foreground="#616161"/>
             <TextBox x:Name="GhRepo" ToolTip="owner/name, optional"/>
           </DockPanel>
+          <TextBlock Text="Spotify" FontWeight="SemiBold"/>
+          <DockPanel Margin="0,4,0,6">
+            <Button x:Name="SpBtn" DockPanel.Dock="Right" Content="Connect" Margin="10,0,0,0" VerticalAlignment="Top"/>
+            <TextBlock x:Name="SpStatus" Style="{StaticResource Note}"/>
+          </DockPanel>
+          <StackPanel x:Name="SpPastePanel" Visibility="Collapsed" Margin="0,0,0,6">
+            <TextBlock Style="{StaticResource Note}" Text="Spotify's developer page opened in your browser (log in if asked). Click Create app. Name: Lock Widgets. Description: anything. Redirect URI: http://127.0.0.1:8974/callback then click Add. Tick Web API, agree, Save. Then copy the Client ID from the app's page and paste it here."/>
+            <DockPanel Margin="0,6,0,0">
+              <Button x:Name="SpSignIn" DockPanel.Dock="Right" Content="Sign in to Spotify" Margin="10,0,0,0"/>
+              <TextBox x:Name="SpClient" Padding="4,4" ToolTip="Client ID (32 letters and numbers)"/>
+            </DockPanel>
+          </StackPanel>
           <TextBlock Text="Todoist" FontWeight="SemiBold"/>
           <DockPanel Margin="0,4,0,6">
             <Button x:Name="TdBtn" DockPanel.Dock="Right" Content="Connect" Margin="10,0,0,0" VerticalAlignment="Top"/>
@@ -241,8 +255,8 @@ $xaml = @'
 $win = [Windows.Markup.XamlReader]::Parse($xaml)
 try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri (Join-Path $PSScriptRoot 'lockwidgets.ico'))) } catch { }
 $ui = @{}
-foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'PetThumb', 'PetBox', 'NotifApps', 'ThemeBox','MusicBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
-    'GrokDay', 'GrokMonth', 'TdBtn', 'TdStatus', 'TdPastePanel', 'TdSave', 'TdToken', 'CalBtn', 'CalStatus', 'CalPastePanel', 'CalSave', 'CalUrl', 'TasksNote', 'HomeCity', 'ClockList', 'ClockUp', 'ClockDown', 'ClockRemove', 'ClockAdd', 'ClockPick', 'ClockNote', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
+foreach ($n in 'ScrLock', 'ScrHome', 'ScrNote', 'WidgetsNote', 'LayoutLabel', 'LayoutPanel', 'LayoutRight', 'LayoutWhole','DeskOn', 'DeskPet', 'PetThumb', 'PetBox', 'NotifApps', 'ThemeBox','MusicBox', 'LockLiveBox', 'WidgetGrid', 'ClaudeBtn', 'ClaudeStatus', 'GhBtn', 'GhStatus', 'GhPastePanel', 'GhSave', 'GhToken', 'GhRepo',
+    'GrokDay', 'GrokMonth', 'SpBtn', 'SpStatus', 'SpPastePanel', 'SpSignIn', 'SpClient', 'TdBtn', 'TdStatus', 'TdPastePanel', 'TdSave', 'TdToken', 'CalBtn', 'CalStatus', 'CalPastePanel', 'CalSave', 'CalUrl', 'TasksNote', 'HomeCity', 'ClockList', 'ClockUp', 'ClockDown', 'ClockRemove', 'ClockAdd', 'ClockPick', 'ClockNote', 'CityFind', 'CityHere', 'PreviewLabel','CityBox', 'CityResult', 'WallThumb', 'WallBtn', 'WallName', 'TasksBox', 'Preview', 'PreviewNote', 'Status', 'SaveBtn', 'FolderBtn') {
     $ui[$n] = $win.FindName($n)
 }
 
@@ -273,6 +287,7 @@ $ui.ThemeBox.SelectedIndex = [int]([string]$S.theme -eq 'terminal')
 $ui.DeskOn.IsChecked = (Get-SettingBool $S.desktop $true)
 $ui.DeskPet.IsChecked = (Get-SettingBool $S.desktop_pet $true)
 $ui.MusicBox.SelectedIndex = [int](@('card', 'block') -contains ([string]$S.music_style).ToLower())
+$ui.LockLiveBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@('off', '3', '5', '7'), ([string]$S.lock_live).Trim()))
 
 # pets: every pets\<id>\<id>.json; the picture beside the list plays the idle strip
 $script:pets = @(Get-ChildItem (Join-Path $Root 'pets') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
@@ -413,7 +428,19 @@ function Update-ClaudeStatus {
     $f = Get-ClaudeSettingsFile
     $connected = $false
     if (Test-Path $f) { try { $connected = ([string](([IO.File]::ReadAllText($f) | ConvertFrom-Json).statusLine.command) -match 'claude-statusline\.ps1') } catch { } }
-    if ($connected) { $ui.ClaudeStatus.Text = 'Connected to Claude Code. Your real 5-hour and weekly usage updates after each Claude Code reply.'; $ui.ClaudeBtn.Content = 'Disconnect' }
+    if ($connected) {
+        $msg = 'Connected, but no Claude Code reply yet. Close all Claude Code windows, open it again and send any message.'
+        $seenFile = Join-Path $Root 'output\claude_seen.json'
+        if (Test-Path $seenFile) {
+            try {
+                $seen = [IO.File]::ReadAllText($seenFile) | ConvertFrom-Json
+                $when = [DateTimeOffset]::FromUnixTimeSeconds([int64]$seen.at).LocalDateTime.ToString('MMM d, HH:mm')
+                if ($seen.usage) { $msg = "Connected. Usage last received from Claude Code at $when." }
+                else { $msg = "Connected, but Claude Code's last reply ($when, version $($seen.version)) had no usage numbers. Run 'claude update' and sign in with your Pro or Max plan (not an API key)." }
+            } catch { }
+        }
+        $ui.ClaudeStatus.Text = $msg; $ui.ClaudeBtn.Content = 'Disconnect'
+    }
     elseif (Test-Path (Split-Path $f)) { $ui.ClaudeStatus.Text = 'Not connected. Connect to show your real Claude plan usage (Pro, Max or Ultra).'; $ui.ClaudeBtn.Content = 'Connect' }
     else { $ui.ClaudeStatus.Text = 'Claude Code is not on this PC. Install it and sign in once, then click Connect.'; $ui.ClaudeBtn.Content = 'Connect' }
 }
@@ -549,6 +576,36 @@ function Update-CalStatus {
     else { $ui.CalStatus.Text = 'Not connected.'; $ui.CalBtn.Content = 'Connect' }
 }
 Update-TdStatus; Update-CalStatus
+
+# Spotify: connect-spotify.ps1 signs in through the browser (up to 3 minutes), so it runs on its own and a timer waits for it
+$spDat = Join-Path $Root 'spotify.dat'; $spResult = Join-Path $env:TEMP 'LockWidgets-spotify.txt'
+function Update-SpStatus {
+    if (Test-Path $spDat) { $ui.SpStatus.Text = 'Connected. The music widget shows the progress bar, time and cover for Spotify songs.'; $ui.SpBtn.Content = 'Disconnect' }
+    else { $ui.SpStatus.Text = 'Not connected. Spotify songs show their name only (no progress bar or cover).'; $ui.SpBtn.Content = 'Connect' }
+}
+Update-SpStatus
+$script:spProc = $null
+$spTimer = New-Object Windows.Threading.DispatcherTimer; $spTimer.Interval = [TimeSpan]::FromSeconds(1)
+$spTimer.Add_Tick({
+    if (-not $script:spProc -or -not $script:spProc.HasExited) { return }
+    $spTimer.Stop(); $script:spProc = $null; $ui.SpSignIn.IsEnabled = $true
+    $msg = ''; if (Test-Path $spResult) { $msg = ([IO.File]::ReadAllText($spResult)).Trim() }
+    if ($msg -eq 'ok' -and (Test-Path $spDat)) { $ui.SpPastePanel.Visibility = 'Collapsed'; Update-SpStatus; Request-FreshPreview }
+    else { if (-not $msg) { $msg = 'the sign-in stopped' }; $ui.SpStatus.Text = "Not connected: $msg" }
+})
+$ui.SpBtn.Add_Click({
+    if (Test-Path $spDat) { Remove-Item $spDat -Force; $ui.SpPastePanel.Visibility = 'Collapsed'; Update-SpStatus; Request-FreshPreview; return }
+    Start-Process 'https://developer.spotify.com/dashboard'
+    $ui.SpPastePanel.Visibility = 'Visible'; [void]$ui.SpClient.Focus()
+})
+$ui.SpSignIn.Add_Click({
+    $id = $ui.SpClient.Text.Trim()
+    if ($id -notmatch '^[0-9a-fA-F]{32}$') { $ui.SpStatus.Text = 'Paste the Client ID first: 32 letters and numbers, from your Spotify app''s page.'; return }
+    Remove-Item $spResult -ErrorAction SilentlyContinue
+    $script:spProc = Start-LwHidden @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'connect-spotify.ps1')`"", '-ClientId', $id, '-Root', "`"$Root`"")
+    $ui.SpSignIn.IsEnabled = $false; $ui.SpStatus.Text = 'Spotify opened in your browser: click Agree there. Waiting...'
+    $spTimer.Start()
+})
 $ui.TdBtn.Add_Click({
     if (Test-Path $tdDat) { Remove-Item $tdDat -Force; $ui.TdPastePanel.Visibility = 'Collapsed'; Update-TdStatus; Request-FreshPreview; return }
     Start-Process 'https://app.todoist.com/app/settings/integrations/developer'
@@ -732,6 +789,7 @@ function Get-Changes([bool]$lookup) {
     $c.theme = @('pills', 'terminal')[$lk.theme]
     $c.home_theme = @('pills', 'terminal')[$hm.theme]
     $c.music_style = @('pill', 'card')[$ui.MusicBox.SelectedIndex]
+    $c.lock_live = @('off', '3', '5', '7')[$ui.LockLiveBox.SelectedIndex]
     $c.desktop = @('no', 'yes')[[int][bool]$ui.DeskOn.IsChecked]
     $c.desktop_pet = @('no', 'yes')[[int][bool]$ui.DeskPet.IsChecked]
     if ($ui.PetBox.SelectedIndex -ge 0 -and $script:pets.Count) { $c.pet = $script:pets[$ui.PetBox.SelectedIndex].id }

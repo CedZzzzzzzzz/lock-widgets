@@ -24,7 +24,7 @@ function Get-NowPlaying([string]$ArtPath, [string]$SkipArtFor = '') {
     $pick = @($ranked)[0]
     # Nothing playing through Windows' media feed: Spotify or a browser may still play without reporting to Windows
     if (-not $pick -or $pick.status -ne 'Playing') {
-        $yt = $null; try { $yt = Get-SpotifyTitleMedia; if (-not $yt) { $yt = Get-BrowserTitleMedia } } catch { }
+        $yt = $null; try { $yt = Get-SpotifyTitleMedia $ArtPath; if (-not $yt) { $yt = Get-BrowserTitleMedia } } catch { }
         if ($yt) { return $yt }
     }
     if (-not $pick) { return $null }
@@ -34,10 +34,13 @@ function Get-NowPlaying([string]$ArtPath, [string]$SkipArtFor = '') {
 
     $app = [string]$session.SourceAppUserModelId
     $source = 'other'; if ($app -match 'spotify') { $source = 'spotify' }
-    $o = [ordered]@{ title = [string]$p.Title; artist = $null; album = $null; state = $pick.status.ToLowerInvariant(); source = $source; position_s = $null; duration_s = $null; art_file = $null }
+    # brand: whose logo stands in for a missing cover
+    $brand = $null; foreach ($b in 'spotify', 'youtube', 'tiktok') { if ($app -match $b) { $brand = $b; break } }
+    $o = [ordered]@{ title = [string]$p.Title; artist = $null; album = $null; state = $pick.status.ToLowerInvariant(); source = $source; brand = $brand; position_s = $null; duration_s = $null; art_file = $null }
     if ([string]$p.Artist -ne '') { $o.artist = [string]$p.Artist }
     # A browser tab with no artist is a video page (TikTok, YouTube feed), not music
-    if ($app -match 'msedge|chrome|firefox|brave|opera|vivaldi' -and -not $o.artist) { return $null }
+    # (unless the tab title says YouTube or TikTok)
+    if ($app -match 'msedge|chrome|firefox|brave|opera|vivaldi' -and -not $o.artist) { try { return (Get-BrowserTitleMedia) } catch { return $null } }
     if ([string]$p.AlbumTitle -ne '') { $o.album = [string]$p.AlbumTitle }
     try {
         $tl = $session.GetTimelineProperties()
@@ -171,6 +174,9 @@ public static class LwAudio {
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     // WM_APPCOMMAND to one window: 14 play/pause, 11 next, 12 previous
     public static void AppCommand(long h, int cmd) { SendMessage(new IntPtr(h), 0x319, new IntPtr(h), new IntPtr(cmd << 16)); }
+    // a media key press, as from the keyboard: browsers playing YouTube answer it
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    public static void MediaKey(byte vk) { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); }
 }
 '@
 }
@@ -178,31 +184,94 @@ public static class LwAudio {
 # "(3) Song name - YouTube - Google Chrome" -> @{ title = 'Song name'; site = 'YouTube' }, else $null
 function ConvertFrom-YouTubeTitle([string]$t) {
     if ($t -match '^(?:\(\d+\)\s*)?(.+?) - (YouTube Music|YouTube)(?: - |, | and \d+ more| ?$)') { return @{ title = $Matches[1].Trim(); site = $Matches[2] } }
+    # "(2) caption | TikTok - Google Chrome", or "TikTok - Make Your Day" on the feed
+    if ($t -match '^(?:\(\d+\)\s*)?(?:(.+?) \| )?TikTok(?: - |, | ?$)') { $c = 'TikTok'; if ($Matches[1]) { $c = $Matches[1].Trim() }; return @{ title = $c; site = 'TikTok' } }
     $null
 }
 
 # Spotify's window title is "Artist - Song" while playing and "Spotify ..." when paused.
 # The last song is kept so a paused Spotify still shows (with its play button).
 $script:LwLastSpotify = $null
-function Get-SpotifyTitleMedia {
+function Get-SpotifyTitleMedia([string]$ArtPath = '') {
     $sp = @(Get-Process -Name 'Spotify' -ErrorAction SilentlyContinue)
     if (-not $sp) { $script:LwLastSpotify = $null; return $null }
     Initialize-LwAudio
+    $rows = @([LwAudio]::Titles([uint32[]]@($sp | ForEach-Object { [uint32]$_.Id }), $true))
+    # Connected to Spotify: its answer wins, whatever the window title looks like (a song with no artist has no " - ")
+    $api = Get-SpotifyApiMedia $ArtPath
+    if ($api) {
+        foreach ($row in $rows) { $h, $t = $row -split "`t", 2; if ($t -notmatch '^(Default IME|MSCTFIME UI|GDI\+ Window)') { $api.window = [long]$h; break } }
+        return $api
+    }
     $main = $null
-    foreach ($row in [LwAudio]::Titles([uint32[]]@($sp | ForEach-Object { [uint32]$_.Id }), $true)) {
+    foreach ($row in $rows) {
         $h, $t = $row -split "`t", 2
         if ($t -match '^Spotify( |$)') { $main = @{ h = [long]$h; t = $t } }
         elseif ($t -match '^(.+?) - (.+)$') {
             $script:LwLastSpotify = @{ title = $Matches[2].Trim(); artist = $Matches[1].Trim() }
-            return [ordered]@{ title = $script:LwLastSpotify.title; artist = $script:LwLastSpotify.artist; album = $null; state = 'playing'; source = 'spotify'
+            return [ordered]@{ title = $script:LwLastSpotify.title; artist = $script:LwLastSpotify.artist; album = $null; state = 'playing'; source = 'spotify'; brand = 'spotify'
                 position_s = $null; duration_s = $null; art_file = $null; session = $null; title_only = $true; window = [long]$h }
         }
     }
     if ($main -and $script:LwLastSpotify) {
-        return [ordered]@{ title = $script:LwLastSpotify.title; artist = $script:LwLastSpotify.artist; album = $null; state = 'paused'; source = 'spotify'
+        return [ordered]@{ title = $script:LwLastSpotify.title; artist = $script:LwLastSpotify.artist; album = $null; state = 'paused'; source = 'spotify'; brand = 'spotify'
             position_s = $null; duration_s = $null; art_file = $null; session = $null; title_only = $true; window = $main.h }
     }
     $null
+}
+
+# ---------- Spotify Web API (connect-spotify.ps1 saves spotify.dat) ----------
+# The window title has no time or cover. When Spotify is connected, ask Spotify what plays: at most every
+# 5 seconds, with the position moved on by the time since in between. On an error, wait 30 s and use the title.
+$script:LwSpotifyDat = Join-Path (Split-Path -Parent $PSScriptRoot) 'spotify.dat'
+$script:LwSpot = @{ token = $null; until = [DateTime]::MinValue; next = [DateTime]::MinValue; last = $null; lastAt = [DateTime]::MinValue; artId = '' }
+function Get-SpotifyToken {
+    if ($script:LwSpot.token -and (Get-Date) -lt $script:LwSpot.until) { return $script:LwSpot.token }
+    $cfg = (Unprotect-LwSecret $script:LwSpotifyDat) | ConvertFrom-Json
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $r = Invoke-RestMethod 'https://accounts.spotify.com/api/token' -Method Post -TimeoutSec 5 `
+        -Body @{ grant_type = 'refresh_token'; refresh_token = [string]$cfg.refresh_token; client_id = [string]$cfg.client_id }
+    # Spotify may hand out a new refresh token; the old one can stop working, so keep the new one
+    if ($r.refresh_token -and $r.refresh_token -ne $cfg.refresh_token) {
+        Protect-LwSecret $script:LwSpotifyDat (@{ client_id = [string]$cfg.client_id; refresh_token = [string]$r.refresh_token } | ConvertTo-Json -Compress)
+    }
+    $script:LwSpot.token = [string]$r.access_token; $script:LwSpot.until = (Get-Date).AddSeconds([int]$r.expires_in - 60)
+    $script:LwSpot.token
+}
+function Get-SpotifyApiMedia([string]$ArtPath = '') {
+    if (-not (Test-Path -LiteralPath $script:LwSpotifyDat)) { return $null }
+    $now = Get-Date
+    if ($now -ge $script:LwSpot.next) {
+        $script:LwSpot.next = $now.AddSeconds(5)
+        try {
+            $t = Get-SpotifyToken
+            $r = Invoke-RestMethod 'https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode' -Headers @{ Authorization = "Bearer $t" } -TimeoutSec 3
+            $o = $null
+            if ($r -and $r.item) {
+                $it = $r.item
+                $artist = $null; if ($it.artists) { $artist = (@($it.artists | ForEach-Object { [string]$_.name }) -join ', ') } elseif ($it.show) { $artist = [string]$it.show.name }
+                $state = 'paused'; if ($r.is_playing) { $state = 'playing' }
+                $o = [ordered]@{ title = [string]$it.name; artist = $artist; album = $null; state = $state; source = 'spotify'; brand = 'spotify'
+                    position_s = [int]([double]$r.progress_ms / 1000); duration_s = [int]([double]$it.duration_ms / 1000); art_file = $null; session = $null; title_only = $false; window = $null }
+                if ($it.album) { $o.album = [string]$it.album.name }
+                $imgs = @(); if ($it.album -and $it.album.images) { $imgs = @($it.album.images) } elseif ($it.images) { $imgs = @($it.images) }
+                if ($ArtPath -and $imgs.Count -and [string]$it.id -ne $script:LwSpot.artId) {
+                    $img = @($imgs | Where-Object { $_.width -le 300 } | Sort-Object width -Descending)[0]; if (-not $img) { $img = $imgs[-1] }
+                    $dir = Split-Path -Parent $ArtPath; if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+                    try { Invoke-WebRequest ([string]$img.url) -OutFile $ArtPath -UseBasicParsing -TimeoutSec 3; $script:LwSpot.artId = [string]$it.id } catch { }
+                }
+                if ($ArtPath -and [string]$it.id -eq $script:LwSpot.artId -and (Test-Path -LiteralPath $ArtPath)) { $o.art_file = $ArtPath }
+            }
+            $script:LwSpot.last = $o; $script:LwSpot.lastAt = $now
+        } catch {
+            $script:LwSpot.last = $null; $script:LwSpot.next = $now.AddSeconds(30)
+            $script:LwSpot.token = $null   # a rejected token is fetched again next time
+        }
+    }
+    $o = $script:LwSpot.last; if (-not $o) { return $null }
+    $c = [ordered]@{}; foreach ($k in $o.Keys) { $c[$k] = $o[$k] }
+    if ($c.state -eq 'playing' -and $c.duration_s -gt 0) { $c.position_s = [int][Math]::Min($c.duration_s, $o.position_s + ($now - $script:LwSpot.lastAt).TotalSeconds) }
+    $c
 }
 
 function Get-BrowserTitleMedia {
@@ -215,7 +284,7 @@ function Get-BrowserTitleMedia {
     foreach ($row in $rows) {
         $yt = ConvertFrom-YouTubeTitle (($row -split "`t", 2)[1])
         if ($yt) {
-            return [ordered]@{ title = $yt.title; artist = $yt.site; album = $null; state = 'playing'; source = 'other'
+            return [ordered]@{ title = $yt.title; artist = $yt.site; album = $null; state = 'playing'; source = 'other'; brand = ($yt.site -replace ' Music$', '').ToLowerInvariant()
                 position_s = $null; duration_s = $null; art_file = $null; session = $null; title_only = $true }
         }
     }
@@ -223,7 +292,7 @@ function Get-BrowserTitleMedia {
     # found through the tab strip, read with UI Automation; Chrome and Edge name the playing tab "... - Audio playing".
     $yt = Get-BrowserTabTitle @($rows | ForEach-Object { [long](($_ -split "`t", 2)[0]) })
     if ($yt) {
-        return [ordered]@{ title = $yt.title; artist = $yt.site; album = $null; state = 'playing'; source = 'other'
+        return [ordered]@{ title = $yt.title; artist = $yt.site; album = $null; state = 'playing'; source = 'other'; brand = ($yt.site -replace ' Music$', '').ToLowerInvariant()
             position_s = $null; duration_s = $null; art_file = $null; session = $null; title_only = $true }
     }
     $null

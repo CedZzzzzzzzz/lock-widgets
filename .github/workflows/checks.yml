@@ -1,0 +1,22 @@
+# Runs every lockwidgets/tools/check-*.ps1 on Windows PowerShell 5.1 (the version the owner's PC runs).
+name: checks
+on:
+  push:
+  pull_request:
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run checks
+        shell: powershell
+        run: |
+          $failed = @()
+          foreach ($f in Get-ChildItem lockwidgets\tools\check-*.ps1) {
+            Write-Host "::group::$($f.Name)"
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $f.Name }
+            Write-Host '::endgroup::'
+          }
+          if ($failed) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }

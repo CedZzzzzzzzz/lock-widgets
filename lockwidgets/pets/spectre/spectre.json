@@ -1,0 +1,101 @@
+{
+    "id":  "spectre",
+    "name":  "Spectre",
+    "type":  "ghost",
+    "frame_size":  [
+                       32,
+                       32
+                   ],
+    "anchor":  [
+                   16,
+                   31
+               ],
+    "facing":  "right",
+    "palette":  [
+                    "#130C24",
+                    "#25133C",
+                    "#3D2059",
+                    "#5B337C",
+                    "#79519A",
+                    "#9A72BB",
+                    "#BD98DA",
+                    "#DDC3EE",
+                    "#F8E9FF"
+                ],
+    "states":  {
+                   "idle":  {
+                                "file":  "spectre_idle.png",
+                                "frames":  4,
+                                "duration_ms":  160,
+                                "loop":  true
+                            },
+                   "walk":  {
+                                "file":  "spectre_walk.png",
+                                "frames":  6,
+                                "duration_ms":  120,
+                                "loop":  true
+                            },
+                   "sit":  {
+                               "file":  "spectre_sit.png",
+                               "frames":  2,
+                               "duration_ms":  400,
+                               "loop":  true
+                           },
+                   "sleep":  {
+                                 "file":  "spectre_sleep.png",
+                                 "frames":  4,
+                                 "duration_ms":  250,
+                                 "loop":  true
+                             },
+                   "play":  {
+                                "file":  "spectre_play.png",
+                                "frames":  6,
+                                "duration_ms":  120,
+                                "loop":  true
+                            },
+                   "react":  {
+                                 "file":  "spectre_react.png",
+                                 "frames":  3,
+                                 "duration_ms":  120,
+                                 "loop":  false
+                             },
+                   "happy":  {
+                                 "file":  "spectre_happy.png",
+                                 "frames":  3,
+                                 "duration_ms":  120,
+                                 "loop":  false
+                             },
+                   "climb":  {
+                                 "file":  "spectre_climb.png",
+                                 "frames":  4,
+                                 "duration_ms":  140,
+                                 "loop":  true
+                             },
+                   "hang":  {
+                                "file":  "spectre_hang.png",
+                                "frames":  2,
+                                "duration_ms":  300,
+                                "loop":  true
+                            },
+                   "special":  {
+                                   "file":  "spectre_special.png",
+                                   "frames":  8,
+                                   "duration_ms":  100,
+                                   "loop":  false
+                               }
+               },
+    "lockscreen_pose":  {
+                            "walk":  2,
+                            "special":  4
+                        },
+    "overlay_offset":  {
+                           "bubble":  [
+                                          20,
+                                          -6
+                                      ],
+                           "mark":  [
+                                        24,
+                                        -4
+                                    ]
+                       }
+}
